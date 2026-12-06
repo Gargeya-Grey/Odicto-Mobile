@@ -2,7 +2,7 @@
 
 Odicto is an Android voice input app with a native keyboard microphone, an optional floating control, and React/Capacitor settings. Voice requests go directly from the phone to the selected provider using keys stored with Android Keystore. No computer or Odicto backend is required for Android dictation.
 
-- **Raw:** Groq Whisper transcribes speech after release.
+- **Raw:** Groq Whisper (`whisper-large-v3`) transcribes speech after release, followed by a fast `openai/gpt-oss-120b` formatting pass that fixes punctuation, capitalization, and paragraph breaks while keeping your exact words — with strict anti-AI-slop rules (no em-dashes, en-dashes, curly quotes, markdown, or AI clichés) and a deterministic dash stripper so output always reads like a human typed it.
 - **AI:** Groq transcribes the instruction, then Gemini or OpenRouter answers or edits explicitly selected text.
 - **Live:** Gemini Live streams words into the original editor without pasting a second copy at completion.
 
