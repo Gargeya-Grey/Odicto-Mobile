@@ -1,15 +1,16 @@
 import { MAX_MODEL_ID, type ModelGroup, type ModelOption } from './modelGroups';
 import type { GeminiModel } from '../native/voice';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 
-// Google text-generation models checked 2026-10-31:
+// Google text-generation models checked 2026-12-06 (Gemini 4 Argon is retired):
 // https://ai.google.dev/gemini-api/docs/models
 const BUNDLED: readonly ModelOption[] = [
-  { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
-  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+  { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+  { value: DEFAULT_GEMINI_MODEL, label: 'Gemini 3.8 Flash' },
   { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
-  { value: DEFAULT_GEMINI_MODEL, label: 'Gemini 3.5 Flash-Lite' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
 ];
 
 const naturalIds = new Intl.Collator('en', {

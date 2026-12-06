@@ -340,8 +340,9 @@ internal class ClipboardPanelBinding(
             ellipsize = TextUtils.TruncateAt.END
             compoundDrawablePadding = dp(8)
             compoundDrawableTintList = ColorStateList.valueOf(accent)
-            background = PressSurface.tile(context, 14f)
-            setPadding(dp(12), dp(12), dp(8), dp(12))
+            // The press fill follows the card's 12dp corners, 1dp inside its hairline edge.
+            background = PressSurface.tile(context, 11f, insetDp = 1f)
+            setPadding(dp(14), dp(12), dp(8), dp(12))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(icon("Pin clip", R.drawable.odicto_clipboard_pin, muted) { actions.pin(payload, payload !in state.pins) }.apply {
             setPadding(dp(16), dp(16), dp(16), dp(16))

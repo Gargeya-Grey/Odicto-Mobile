@@ -72,12 +72,14 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     private var splitEdge = 0
     private var splitGap = 0
     private var spaceHold: Runnable? = null
-    private var uppercaseCapture: ((KeySpec) -> (() -> Boolean)?)? = null
-    private var uppercaseAccept: (() -> Boolean)? = null
-    private var uppercaseShow: Runnable? = null
-    private var uppercaseBounds: Rect? = null
-    private var uppercaseVisible = false
-    private var uppercaseSelected = false
+    private var holdCapture: ((KeySpec) -> ((String) -> Boolean)?)? = null
+    private var deferLetter: (() -> ((KeySpec) -> Unit)?)? = null
+    private var pendingLetter: PendingLetter? = null
+    private var holdShow: Runnable? = null
+    /** The pressed key's touch area while its hold is still pending: leaving it cancels the hold. */
+    private var holdBounds: Rect? = null
+    private var holdX = 0f
+    private var hold: HoldChoice? = null
     private var spaceGesture: SpaceGesture? = null
     private var repeating = false
     private var repeatRunnable: Runnable? = null
@@ -93,6 +95,10 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     private var repeatOwnerId = -1
     private var oneShot = false
     private var capsLocked = false
+    /** The owner says the next letter will be a capital (sentence start). Shown like a one-shot shift. */
+    private var autoShift = false
+    private var lockOnNextTap = false
+    private var onAutoShiftRefused: (() -> Unit)? = null
     private var lastShiftTap = 0L
     /** Drawn in [dispatchDraw] so the letter is visible on every row, including the top one. */
     private var magnifierText: String? = null
@@ -120,6 +126,45 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         strokeWidth = resources.displayMetrics.density
     }
     private val popSelected = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.odicto_key_accent) }
+    /** The pressed-key magnifier's hairline edge, the same ink as the hold pop-over's. */
+    private val bubbleEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.odicto_popup_edge)
+        style = Paint.Style.STROKE
+        strokeWidth = 0.75f * resources.displayMetrics.density
+    }
+    private val keyColors = KeyColors(context)
+    private val glidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.odicto_glide_trail) }
+
+    /**
+     * Glide (swipe) typing. The owner turns it on only for an eligible field (see
+     * [EditorPolicy.glidePermits]); a view on its own never glides. A touch on a letter still types
+     * that letter at once, exactly as with glide off. Only when the finger then travels across the
+     * keys does the touch become a glide: the hold and preview end, a trail follows the finger, and
+     * the release hands the path to the owner, who replaces the letter typed at touch-down.
+     */
+    private var glideEnabled = false
+    private var onGlide: ((GlideGesture) -> Unit)? = null
+    private val glideTrail = GlideTrail(GLIDE_STEP_DP * resources.displayMetrics.density)
+    private var glideArmed = false
+    private var gliding = false
+    private var glideStart: Cell? = null
+    private var glideAnchor: KeySpec? = null
+    private var glideAnchorTyped = false
+    private var glideCapsLock = false
+    private var glideGeometry: Pair<GlideDecoder.Layout, Float>? = null
+
+    /**
+     * A finished glide. [points] are x, y pairs in key pitches, in the same units as [layout].
+     * [anchor] is the letter the touch-down produced; [anchorTyped] says whether it was sent to the
+     * editor (false when the editor could not confirm and the letter waited for the release).
+     */
+    internal class GlideGesture(
+        val points: FloatArray,
+        val layout: GlideDecoder.Layout,
+        val anchor: KeySpec?,
+        val anchorTyped: Boolean,
+        val capsLock: Boolean,
+    )
 
     init {
         orientation = VERTICAL
@@ -128,7 +173,39 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         buildRows()
     }
 
-    fun setUppercaseChoiceListener(capture: (KeySpec) -> (() -> Boolean)?) { uppercaseCapture = capture }
+    /**
+     * Asked when a letter hold opens. A non-null answer can replace an already typed letter with the
+     * symbol or capital the user releases on.
+     */
+    fun setHoldChoiceListener(capture: (KeySpec) -> ((String) -> Boolean)?) { holdCapture = capture }
+
+    /** Lets the editor request one commit on release when an immediate letter couldn't be safely replaced. */
+    internal fun setDeferredLetterListener(prepare: () -> ((KeySpec) -> Unit)?) { deferLetter = prepare }
+
+    fun setAutoShiftRefusedListener(listener: () -> Unit) { onAutoShiftRefused = listener }
+
+    internal fun setGlideListener(listener: (GlideGesture) -> Unit) { onGlide = listener }
+
+    /** Turning glide off ends a glide in progress without handing it on. */
+    internal fun setGlideEnabled(enabled: Boolean) {
+        if (glideEnabled == enabled) return
+        glideEnabled = enabled
+        if (!enabled) resetGlide()
+    }
+
+    internal fun glideEnabled(): Boolean = glideEnabled
+
+    internal fun gliding(): Boolean = gliding
+
+    /** The choices of the open hold strip, left to right, or null while none is open. */
+    internal fun visibleHold(): List<String>? = hold?.options
+
+    /** The choice a release would type now, or null. */
+    internal fun selectedHold(): String? = hold?.let { it.options.getOrNull(it.index) }
+
+    internal fun autoShifted(): Boolean = autoShift
+
+    internal fun showsLetters(): Boolean = activePage == Page.LETTERS && !quick && visibility == VISIBLE
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         if (!hasWindowFocus) cancelTouch()
@@ -152,6 +229,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         if (countInvalidation && (activeCell != null || secondaryCell != null)) KeyLatencyProbe.outcome(KeyLatencyProbe.Outcome.INTERACTION_INVALIDATED)
         spaceGesture?.cancel()
         spaceGesture = null
+        resetGlide()
         releaseActive()
         clearSecondary()
         primaryId = -1
@@ -189,7 +267,11 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     fun setShifted(shifted: Boolean) {
         oneShot = shifted
-        if (!shifted) capsLocked = false
+        if (!shifted) {
+            capsLocked = false
+            autoShift = false
+            lockOnNextTap = false
+        }
         relabel()
     }
 
@@ -199,24 +281,49 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
      */
     fun cycleShift() {
         val now = android.os.SystemClock.uptimeMillis()
+        val quick = now - lastShiftTap < SHIFT_DOUBLE_MS
         if (capsLocked) {
             capsLocked = false
-            oneShot = false
-        } else if (oneShot && now - lastShiftTap < SHIFT_DOUBLE_MS) {
+            lockOnNextTap = false
+            refuseShift()
+        } else if ((oneShot || lockOnNextTap) && quick) {
             capsLocked = true
             oneShot = false
+            lockOnNextTap = false
+        } else if (autoShift || oneShot) {
+            // Both can be true if a cursor read completed after a manual Shift press.
+            lockOnNextTap = autoShift
+            refuseShift()
         } else {
-            oneShot = !oneShot
+            oneShot = true
+            lockOnNextTap = false
         }
         lastShiftTap = now
         relabel()
     }
 
-    fun currentShift(): Boolean = activePage == Page.LETTERS && (oneShot || capsLocked)
+    private fun refuseShift() {
+        oneShot = false
+        autoShift = false
+        onAutoShiftRefused?.invoke()
+    }
 
-    private fun upperCase(): Boolean = capsLocked || oneShot
+    /**
+     * Shows that the next letter will be a capital without the user asking. The owner decides when;
+     * the keys, the shift key and the pressed-key preview then all show what will be typed.
+     */
+    fun setAutoShift(on: Boolean) {
+        if (autoShift == on) return
+        autoShift = on
+        relabel()
+    }
+
+    fun currentShift(): Boolean = activePage == Page.LETTERS && upperCase()
+
+    private fun upperCase(): Boolean = capsLocked || oneShot || autoShift
 
     private fun consumeOneShot() {
+        lockOnNextTap = false
         if (!oneShot || capsLocked) return
         oneShot = false
         relabel()
@@ -225,11 +332,21 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     private var enterMatched = false
 
     /**
-     * Rebuilds the grid for [page]. Shift and caps state are per page, so both reset here: a page
-     * that inherited the letters page's shift would render every symbol as a capital.
+     * Shows [page]. Refocusing the same page keeps its key views. Shift only ever capitalises the
+     * letters page.
      */
     fun showPage(page: Page) {
+        // Geometry and appearance changes call rebuild() themselves, so matching rows are current rows.
+        if (page == activePage && childCount > 0) {
+            cancelTouch()
+            return
+        }
+        rebuild(page)
+    }
+
+    private fun rebuild(page: Page) {
         cancelTouch()
+        glideGeometry = null
         if (activePage.isNumpad != page.isNumpad) geometryInputs = null
         if (page.isNumpad) split = false
         removeAllViews()
@@ -260,14 +377,15 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     fun useQuickRow() {
         quick = true
         geometryInputs = null
-        showPage(Page.LETTERS)
+        rebuild(Page.LETTERS)
     }
 
     private fun quickRowPx(): Int = (QUICK_ROW_DP * density).toInt()
 
-    private fun emphasizeEnter(): Boolean = quick && enterKind != ImeActions.Kind.NEWLINE
+    /** Send, Search, Go, Done and Next wear the forest action fill on every Enter key; a plain new line does not. */
+    private fun emphasizeEnter(): Boolean = enterKind != ImeActions.Kind.NEWLINE
 
-    private fun buildRows() { showPage(Page.LETTERS) }
+    private fun buildRows() { rebuild(Page.LETTERS) }
 
     private fun layoutFor(page: Page): List<List<KeySpec>> = if (quick) QUICK_LAYOUT else when (page) {
         Page.LETTERS -> LAYOUT
@@ -289,12 +407,17 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         }
         // Nine letters in a ten-column grid: half a key of space on each side, so a–l match q–p.
         val centeredNine = row.size == 9 && row.all { it.key == Key.CHARACTER }
+        val letters = activePage == Page.LETTERS && !quick
+        if (letters && centeredNine && !split) line.tag = EDGE_REACH
         fun addKey(spec: KeySpec, weight: Float = spec.weight) {
             if (spec.label.isEmpty()) {
                 line.addView(gapView(), keyParams(weight))
                 return
             }
-            val cap = KeyCap(context, spec, quick, activePage.isNumpad && !quick)
+            val symbol = if (letters && spec.key == Key.CHARACTER) HoldSymbols.symbolFor(spec.output) else null
+            // The number row above QWERTY is drawn a step smaller so the letters lead the grid; the row keeps its height.
+            val calm = letters && spec.key == Key.CHARACTER && spec.output.singleOrNull()?.isDigit() == true
+            val cap = KeyCap(context, spec, keyColors, quick, activePage.isNumpad && !quick, symbol, calm)
             cap.setOnClickListener { cancelTouch(); press(spec) }
             if (spec.key == Key.CHARACTER && spec.output.singleOrNull()?.isLetter() == true) {
                 cap.setOnLongClickListener {
@@ -305,6 +428,11 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 androidx.core.view.ViewCompat.replaceAccessibilityAction(cap,
                     androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
                     "Type uppercase ${spec.output.uppercase()}") { _, _ -> cap.performLongClick() }
+                if (symbol != null) androidx.core.view.ViewCompat.addAccessibilityAction(cap, "Type $symbol") { _, _ ->
+                    cancelTouch()
+                    press(spec.copy(label = symbol, output = symbol))
+                    true
+                }
             }
             val params = keyParams(if (split) 0f else weight)
             if (split) params.width = (splitPitch * weight).toInt() - gapPx() * 2
@@ -357,10 +485,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     }
 
     /**
-     * Registers one key: haptic feedback and the key's output fire together on touch-down, because
-     * waiting for the release (the platform `click` path) made every keystroke and its buzz land
-     * late. [startRepeat] is deliberately not called here: it belongs to the touch lifecycle, or an
-     * accessibility activation would start a repeat that never stops.
+     * Dispatches a key with synchronous feedback. [startRepeat] belongs to the touch lifecycle:
+     * an accessibility activation must not start a repeat that never stops.
      */
     private fun press(spec: KeySpec, touchAtNanos: Long = 0L): KeySpec {
         val hapticAtNanos = tapFeedback(touchAtNanos)
@@ -369,16 +495,19 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             return spec
         }
         if (spec.key == Key.CHARACTER) {
-            val letter = spec.output.length == 1 && spec.output[0].isLetter()
-            val text = if (letter && upperCase() && activePage == Page.LETTERS) spec.output.uppercase() else spec.output
-            val dispatched = spec.copy(label = text, output = text, touchAtNanos = touchAtNanos, hapticAtNanos = hapticAtNanos)
+            val dispatched = characterSpec(spec, touchAtNanos, hapticAtNanos)
             onKey.onKey(dispatched)
-            if (letter) consumeOneShot()
+            if (dispatched.output.singleOrNull()?.isLetter() == true) consumeOneShot()
             return dispatched
         }
         val dispatched = spec.copy(touchAtNanos = touchAtNanos, hapticAtNanos = hapticAtNanos)
         onKey.onKey(dispatched)
         return dispatched
+    }
+
+    private fun characterSpec(spec: KeySpec, touchAtNanos: Long, hapticAtNanos: Long): KeySpec {
+        val text = previewText(spec)
+        return spec.copy(label = text, output = text, touchAtNanos = touchAtNanos, hapticAtNanos = hapticAtNanos)
     }
 
     private fun startRepeat(ownerId: Int) {
@@ -439,7 +568,9 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             val line = getChildAt(index) as? LinearLayout ?: continue
             for (keyIndex in 0 until line.childCount) {
                 val cap = line.getChildAt(keyIndex) as? KeyCap ?: continue
-                cap.applyShift(upperCase() && activePage == Page.LETTERS)
+                val shifted = upperCase() && activePage == Page.LETTERS
+                cap.applyShift(shifted)
+                if (cap.spec.key == Key.SHIFT) cap.setArmed(shifted && !capsLocked)
                 cap.setAccent(when (cap.spec.key) {
                     Key.SHIFT -> capsLocked
                     Key.ENTER -> emphasizeEnter()
@@ -478,8 +609,18 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                abandonUppercase()
+                // A second finger means tapping. A glide in progress ends here, before the new key, so
+                // the word lands first; a touch that had not yet become a glide stays a tapped letter.
+                if (gliding) {
+                    finishGlide()
+                    releaseActive()
+                } else resetGlide()
+                val owner = primaryId
+                abandonHold()
                 abandonPunctuation()
+                commitPendingLetter()
+                flushPendingSpace()
+                if (owner != -1 && primaryId != owner) return true
                 val touched = touchEntryNanos
                 requestUnbufferedDispatch(event)
                 val index = event.actionIndex
@@ -500,7 +641,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 }
                 val pointer = event.findPointerIndex(primaryId)
                 if (pointer < 0) return true
-                trackUppercase(event.getX(pointer), event.getY(pointer))
+                if (glideArmed && trackGlide(event, pointer)) return true
+                trackHold(event.getX(pointer), event.getY(pointer))
                 if (punctual != null) {
                     trackPunctuation(event)
                     return true
@@ -536,17 +678,11 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             MotionEvent.ACTION_POINTER_UP -> {
                 val id = event.getPointerId(event.actionIndex)
                 if (id == secondaryId) clearSecondary()
-                else if (id == primaryId) {
-                    trackUppercase(event.getX(event.actionIndex), event.getY(event.actionIndex))
-                    releasePrimary()
-                }
+                else if (id == primaryId) releasePrimary(event)
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (event.getPointerId(event.actionIndex) == primaryId) {
-                    trackUppercase(event.x, event.y)
-                    releasePrimary()
-                }
+                if (event.getPointerId(event.actionIndex) == primaryId) releasePrimary(event)
                 cancelTouch(false)
                 return true
             }
@@ -606,17 +742,137 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             }.also { handler.postDelayed(it, 250L) }
             return
         }
-        // Capture the glyph before press() consumes one-shot shift, or the bubble
-        // would show the unshifted letter after the key has already committed.
-        val shown = previewText(cell.spec)
+        val submitOnRelease = if (cell.cap.hint != null) deferLetter?.invoke() else null
+        if (submitOnRelease != null) {
+            val letter = characterSpec(cell.spec, touchAtNanos, tapFeedback(touchAtNanos))
+            pendingLetter = PendingLetter(letter, submitOnRelease)
+            revealPreview(cell, letter.output)
+            armHold(cell, x, letter)
+            armGlide(cell, x, y, letter, typed = false)
+            return
+        }
         if (cell.spec.key == Key.BACKSPACE) startRepeat(primaryId)
+        val capsAtPress = capsLocked
         val dispatched = press(cell.spec, touchAtNanos)
         if (activeCell !== cell) return
-        revealPreview(cell, shown)
+        armGlide(cell, x, y, dispatched, typed = true, capsLock = capsAtPress)
+        revealPreview(cell, dispatched.output)
         if (cell.spec.key != Key.BACKSPACE) {
             armPunctuation(cell)
-            armUppercase(cell, dispatched)
+            if (cell.cap.hint != null && holdCapture != null) armHold(cell, x, dispatched)
         }
+    }
+
+    /**
+     * Records a letter touch that may become a glide. Only a primary finger on a letter of the
+     * letters page, with glide on; never in the quick row.
+     */
+    private fun armGlide(cell: Cell, x: Float, y: Float, anchor: KeySpec, typed: Boolean, capsLock: Boolean = capsLocked) {
+        resetGlide()
+        if (!glideEnabled || quick || activePage != Page.LETTERS || secondaryId != -1) return
+        val letter = cell.spec.output.singleOrNull() ?: return
+        if (cell.spec.key != Key.CHARACTER || letter !in 'a'..'z') return
+        glideArmed = true
+        glideStart = cell
+        glideAnchor = anchor
+        glideAnchorTyped = typed
+        glideCapsLock = capsLock
+        glideTrail.start(x, y, android.os.SystemClock.uptimeMillis())
+    }
+
+    /**
+     * Follows an armed touch. Returns true once it is a glide, when the move belongs to the trail
+     * alone. Before that the touch is an ordinary key press and the move goes on to the hold.
+     */
+    private fun trackGlide(event: MotionEvent, pointer: Int): Boolean {
+        // An open hold strip means the finger is choosing a symbol, and a second finger means tapping.
+        if (!glideEnabled || hold != null || secondaryId != -1) {
+            resetGlide()
+            return false
+        }
+        for (h in 0 until event.historySize) {
+            glideTrail.add(event.getHistoricalX(pointer, h), event.getHistoricalY(pointer, h), event.getHistoricalEventTime(h))
+        }
+        val x = event.getX(pointer)
+        val y = event.getY(pointer)
+        glideTrail.add(x, y, event.eventTime)
+        if (!gliding) {
+            val start = glideStart ?: return false
+            val keyWidth = start.face.width().toFloat().coerceAtLeast(1f)
+            val reach = glideTrail.reach
+            val onOtherLetter = cellAt(x, y)?.let { it !== start && it.spec.key == Key.CHARACTER &&
+                it.spec.output.singleOrNull() in 'a'..'z' } == true
+            if (reach < GLIDE_START_KEYS * keyWidth && !(onOtherLetter && reach >= GLIDE_CROSS_KEYS * keyWidth)) return false
+            startGlide()
+        }
+        invalidate()
+        return true
+    }
+
+    private fun startGlide() {
+        gliding = true
+        abandonHold()
+        abandonPunctuation()
+        clearPreview()
+        // A letter still waiting for its release is never typed: the glided word takes its place.
+        pendingLetter = null
+        activeCell?.cap?.setPressedVisual(false)
+    }
+
+    /** Hands the path to the owner. The geometry is the measured key centres of this layout. */
+    private fun finishGlide() {
+        val geometry = glideGeometry()
+        val gesture = if (geometry != null && glideTrail.count >= 2) GlideGesture(glideTrail.normalized(geometry.second),
+            geometry.first, glideAnchor, glideAnchorTyped, glideCapsLock) else null
+        resetGlide()
+        if (gesture != null) onGlide?.invoke(gesture)
+    }
+
+    private fun resetGlide() {
+        val wasGliding = gliding
+        glideArmed = false
+        gliding = false
+        glideStart = null
+        glideAnchor = null
+        glideAnchorTyped = false
+        glideCapsLock = false
+        glideTrail.clear()
+        if (wasGliding) invalidate()
+    }
+
+    /** The letter key centres and the key pitch (Q to W), in pixels, for the current layout. */
+    private fun glideGeometry(): Pair<GlideDecoder.Layout, Float>? {
+        glideGeometry?.let { return it }
+        val centers = HashMap<Char, Pair<Float, Float>>(32)
+        for (cell in cells) {
+            val letter = cell.spec.output.singleOrNull() ?: continue
+            if (cell.spec.key == Key.CHARACTER && letter in 'a'..'z') centers[letter] = cell.face.exactCenterX() to cell.face.exactCenterY()
+        }
+        val q = centers['q'] ?: return null
+        val w = centers['w'] ?: return null
+        val unit = abs(w.first - q.first)
+        val layout = GlideDecoder.Layout.fromPixels(centers, unit) ?: return null
+        return (layout to unit).also { glideGeometry = it }
+    }
+
+    private fun commitPendingLetter(choice: String? = null) {
+        val pending = pendingLetter ?: return
+        pendingLetter = null
+        val spec = pending.spec
+        pending.submit(if (choice == null) spec else spec.copy(label = choice, output = choice))
+        consumeOneShot()
+    }
+
+    /**
+     * A second finger means typing, not a cursor drag. The pending space goes in first, so two thumbs
+     * that overlap ("a", space down, "b" down, space up) still type in the order they landed.
+     */
+    private fun flushPendingSpace() {
+        val gesture = spaceGesture ?: return
+        if (gesture.armed) return
+        spaceGesture = null
+        clearSpaceHold()
+        if (gesture.up() == SpaceGesture.Action.Tap) onKey.onKey(KeySpec(Key.SPACE, "Space", " ", SPACE_WEIGHT))
     }
 
     private fun cursorFeedback() {
@@ -630,44 +886,100 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         spaceHold = null
     }
 
-    private fun armUppercase(cell: Cell, dispatched: KeySpec) {
-        val shown = dispatched.output
-        if (activeCell !== cell || activePage != Page.LETTERS || shown.singleOrNull()?.isLowerCase() != true) return
-        uppercaseAccept = uppercaseCapture?.invoke(dispatched) ?: return
-        uppercaseBounds = Rect(cell.rect)
-        uppercaseShow = Runnable {
-            if (activeCell !== cell || uppercaseAccept == null) return@Runnable
-            uppercaseVisible = true
-            uppercaseSelected = true
-            revealPreview(cell, shown.uppercase())
-            tapFeedback()
-            announceForAccessibility("Uppercase ${shown.uppercase()}")
-            invalidate()
-        }.also { handler.postDelayed(it, 300L) }
-    }
-
-    private fun trackUppercase(x: Float, y: Float) {
-        val bounds = uppercaseBounds ?: return
-        if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) {
-            abandonUppercase()
+    /**
+     * A held letter offers its symbol under the finger and, for a small letter, its capital one
+     * cell away. The popup uses the actual contact even when it is near the end of a wide key.
+     */
+    private fun armHold(cell: Cell, x: Float, letter: KeySpec) {
+        holdX = x
+        holdBounds = cell.rect
+        val show = object : Runnable {
+            override fun run() {
+                if (activeCell !== cell || holdShow !== this) return
+                holdShow = null
+                holdBounds = null
+                val accept: (String) -> Unit = if (pendingLetter?.spec === letter) {
+                    { commitPendingLetter(it) }
+                } else {
+                    val replace = holdCapture?.invoke(letter) ?: return
+                    { replace(it) }
+                }
+                openHold(cell, HoldSymbols.choices(letter.output), accept)
+            }
         }
+        holdShow = show
+        handler.postDelayed(show, HOLD_MS)
     }
 
-    private fun abandonUppercase() {
-        if (uppercaseVisible) clearPreview()
-        uppercaseShow?.let { handler.removeCallbacks(it) }
-        uppercaseShow = null
-        uppercaseAccept = null
-        uppercaseBounds = null
-        uppercaseVisible = false
-        uppercaseSelected = false
+    private fun openHold(cell: Cell, choices: List<String>, accept: (String) -> Unit) {
+        val cellPx = punctCellPx()
+        val margin = 2f * density
+        val stripWidth = cellPx * choices.size
+        val roomOnRight = width - margin - holdX
+        val home = if (choices.size == 2 && roomOnRight < cellPx * 1.5f && holdX - margin > roomOnRight) 1 else 0
+        val left = (holdX - cellPx * (home + 0.5f)).coerceIn(margin, (width - stripWidth - margin).coerceAtLeast(margin))
+        val active = HoldChoice(HoldSymbols.arrange(choices, home), cell.face, left, home, accept)
+        hold = active
+        clearPreview()
+        tapFeedback()
+        announceForAccessibility("Hold choices")
         invalidate()
     }
 
-    private fun releasePrimary() {
-        val accept = if (uppercaseVisible && uppercaseSelected) uppercaseAccept else null
-        abandonUppercase()
-        accept?.invoke()
+    private fun trackHold(x: Float, y: Float) {
+        val pending = holdBounds
+        if (pending != null) {
+            if (x < pending.left || x >= pending.right || y < pending.top || y >= pending.bottom) abandonHold()
+            else holdX = x
+            return
+        }
+        val active = hold ?: return
+        val cellPx = punctCellPx()
+        // Half a cell of grace on each side and the whole key below: a thumb that rolls stays on its
+        // choice. Farther than that selects nothing, and the release keeps the letter already typed.
+        val inside = x >= active.left - cellPx / 2f && x < active.left + cellPx * active.options.size + cellPx / 2f &&
+            y >= holdTop(active) - cellPx && y < active.anchor.bottom + active.anchor.height() / 2f
+        val next = if (inside) Punctuation.indexFromLeft(active.options.size, active.left, x, cellPx) else -1
+        if (next == active.index) return
+        active.index = next
+        if (next >= 0) tapFeedback()
+        invalidate()
+    }
+
+    private fun abandonHold() {
+        holdShow?.let { handler.removeCallbacks(it) }
+        holdShow = null
+        holdBounds = null
+        if (hold == null) return
+        hold = null
+        invalidate()
+    }
+
+    private fun holdHeight(): Float = punctCellPx() * 1.25f
+
+    private fun holdTop(strip: HoldChoice): Float = (strip.anchor.top - holdHeight() - 4f * density).coerceAtLeast(2f * density)
+
+    private fun releasePrimary(event: MotionEvent) {
+        if (event.flags and MotionEvent.FLAG_CANCELED != 0) {
+            resetGlide()
+            spaceGesture = null
+            releaseActive()
+            primaryId = -1
+            return
+        }
+        if (gliding) {
+            glideTrail.add(event.getX(event.actionIndex), event.getY(event.actionIndex), event.eventTime)
+            finishGlide()
+            releaseActive()
+            primaryId = -1
+            return
+        }
+        resetGlide()
+        trackHold(event.getX(event.actionIndex), event.getY(event.actionIndex))
+        val chosen = hold?.takeIf { it.index >= 0 }
+        abandonHold()
+        chosen?.let { it.accept(it.options[it.index]) }
+        commitPendingLetter()
         finishPunctuation()
         commitSpaceIfTap()
         releaseActive()
@@ -699,7 +1011,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             return
         }
         magnifierText = text
-        magnifierAnchor = Rect(cell.rect)
+        magnifierAnchor = Rect(cell.face)
         bubbleText.typeface = typefaceFor(context)
         bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * PREVIEW_TEXT_FACTOR
         invalidate()
@@ -713,7 +1025,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         if (activePage.isNumpad) return
         val options = Punctuation.options(cell.spec.output) ?: return
         val home = Punctuation.homeIndex(cell.spec.output)
-        punctual = ActivePunct(options, Rect(cell.rect), home, false, cell.spec.output)
+        punctual = ActivePunct(options, Rect(cell.face), home, false, cell.spec.output)
         val show = Runnable {
             val active = punctual ?: return@Runnable
             if (!active.visible) {
@@ -779,13 +1091,17 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        val choice = uppercaseBounds
-        if (uppercaseVisible && choice != null) {
-            canvas.drawRoundRect(choice.left.toFloat(), choice.top.toFloat(), choice.right.toFloat(), choice.bottom.toFloat(), 8f * density, 8f * density, stripSelected)
-            bubbleText.typeface = typefaceFor(context)
-            bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * resources.displayMetrics.scaledDensity
-            val baseline = choice.exactCenterY() - (bubbleText.descent() + bubbleText.ascent()) / 2f
-            canvas.drawText(activeCell?.spec?.output?.uppercase().orEmpty(), choice.exactCenterX(), baseline, bubbleText)
+        if (gliding) {
+            val density = this.density
+            val fading = glideTrail.draw(canvas, glidePaint, android.os.SystemClock.uptimeMillis(),
+                GLIDE_HEAD_DP * density, GLIDE_TAIL_DP * density, GLIDE_FADE_MS)
+            if (fading) postInvalidateOnAnimation()
+            return
+        }
+        val choices = hold
+        if (choices != null) {
+            drawHold(canvas, choices)
+            return
         }
         val strip = punctual
         if (strip != null && strip.visible) {
@@ -808,8 +1124,39 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         val radius = 10f * density
         canvas.drawRoundRect(left + density, top + density, left + bubbleW + density, top + bubbleH + density, radius, radius, bubbleShade)
         canvas.drawRoundRect(left, top, left + bubbleW, top + bubbleH, radius, radius, bubbleFill)
+        val edge = bubbleEdge.strokeWidth / 2f
+        canvas.drawRoundRect(left + edge, top + edge, left + bubbleW - edge, top + bubbleH - edge, radius - edge, radius - edge, bubbleEdge)
         val baseline = top + bubbleH / 2f - (bubbleText.descent() + bubbleText.ascent()) / 2f
         canvas.drawText(text, left + bubbleW / 2f, baseline, bubbleText)
+    }
+
+    /** An opaque pop-over above the held key: the selected choice on jade, the other in plain ink. */
+    private fun drawHold(canvas: Canvas, strip: HoldChoice) {
+        val density = this.density
+        val cell = punctCellPx()
+        val width = cell * strip.options.size
+        val height = holdHeight()
+        val left = strip.left
+        val top = holdTop(strip)
+        val radius = 12f * density
+        canvas.drawRoundRect(left + density, top + density, left + width + density, top + height + density, radius, radius, bubbleShade)
+        canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, popFill)
+        canvas.drawRoundRect(left + 0.5f * density, top + 0.5f * density, left + width - 0.5f * density,
+            top + height - 0.5f * density, radius, radius, popEdge)
+        if (strip.index >= 0) {
+            val selectedLeft = left + cell * strip.index
+            canvas.drawRoundRect(selectedLeft + 3f * density, top + 3f * density, selectedLeft + cell - 3f * density,
+                top + height - 3f * density, radius - 3f * density, radius - 3f * density, popSelected)
+        }
+        bubbleText.typeface = typefaceFor(context)
+        bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * 1.1f
+        val baseline = top + height / 2f - (bubbleText.descent() + bubbleText.ascent()) / 2f
+        val ink = bubbleText.color
+        strip.options.forEachIndexed { index, choice ->
+            if (index == strip.index) bubbleText.color = keyColors.onAccent
+            canvas.drawText(choice, left + cell * index + cell / 2f, baseline, bubbleText)
+            bubbleText.color = ink
+        }
     }
 
     private fun stripLeft(strip: ActivePunct): Float =
@@ -859,7 +1206,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     private fun releaseActive() {
         clearSpaceHold()
-        abandonUppercase()
+        abandonHold()
+        pendingLetter = null
         if (activeCell?.spec?.key == Key.SPACE) activeCell?.cap?.setAccent(false)
         abandonPunctuation()
         clearPreview()
@@ -893,7 +1241,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             val remainder = content - gap - splitEdge * 2 - splitPitch * SPLIT_COLUMNS * 2
             splitEdge += remainder / 2
             splitGap = gap + remainder % 2
-            showPage(activePage)
+            rebuild(activePage)
         }
         if (quick) {
             val row = getChildAt(0)
@@ -960,19 +1308,25 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             super.onLayout(changed, left, top, right, bottom)
         }
         cells.clear()
+        glideGeometry = null
         val touchInset = 2 - VoicePreferences.toleranceOf(VoicePreferences.state.value)
         val insetPx = if (touchInset == 0) 0 else (touchInset * density).toInt().coerceAtLeast(1)
         val expansion = (gapPx() - insetPx).coerceAtLeast(0)
         for (row in 0 until childCount) {
             val line = getChildAt(row) as? LinearLayout ?: continue
+            val first = cells.size
             for (column in 0 until line.childCount) {
                 val cap = line.getChildAt(column) as? KeyCap ?: continue
-                cells += Cell(
-                    Rect(cap.left + line.left - expansion, cap.top + line.top - expansion,
-                        cap.right + line.left + expansion, cap.bottom + line.top + expansion),
-                    cap.spec,
-                    cap,
-                )
+                val face = Rect(cap.left + line.left, cap.top + line.top, cap.right + line.left, cap.bottom + line.top)
+                val touch = Rect(face).apply { inset(-expansion, -expansion) }
+                cells += Cell(touch, face, cap.spec, cap)
+            }
+            // Forgiving only: the half-key slots beside A and L belong to A and L, so a thumb that
+            // lands short of the row's end still types. Bounded by the row; nothing overlaps.
+            if (insetPx == 0 && line.tag === EDGE_REACH && cells.size > first) {
+                val rowCells = cells.subList(first, cells.size)
+                rowCells.minBy { it.rect.left }.rect.left = line.left
+                rowCells.maxBy { it.rect.right }.rect.right = line.right
             }
         }
     }
@@ -1014,7 +1368,19 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         return null
     }
 
-    private class Cell(val rect: Rect, val spec: KeySpec, val cap: KeyCap)
+    /** [rect] is where a touch counts as this key; [face] is where the key is drawn, for anything shown above it. */
+    private class Cell(val rect: Rect, val face: Rect, val spec: KeySpec, val cap: KeyCap)
+
+    private class PendingLetter(val spec: KeySpec, val submit: (KeySpec) -> Unit)
+
+    /** [index] is the selected cell, or -1 while the finger is off the strip. */
+    private class HoldChoice(
+        val options: List<String>,
+        val anchor: Rect,
+        val left: Float,
+        var index: Int,
+        val accept: (String) -> Unit,
+    )
 
     private class ActivePunct(
         val options: List<String>,
@@ -1036,9 +1402,26 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         val labelDisabled = context.getColor(R.color.odicto_key_label_disabled)
         val spaceTick = context.getColor(R.color.odicto_space_tick)
         val spaceCue = context.getColor(R.color.odicto_space_cue)
+        val hint = context.getColor(R.color.odicto_key_hint)
+        val armed = context.getColor(R.color.odicto_accent)
+        /** The underside lip of each key family, and the faint top rim glint (transparent in the light theme). */
+        val shadow = context.getColor(R.color.odicto_key_shadow)
+        val functionShadow = context.getColor(R.color.odicto_key_function_shadow)
+        val accentShadow = context.getColor(R.color.odicto_key_accent_shadow)
+        val highlight = context.getColor(R.color.odicto_key_highlight)
     }
-    private class KeyCap(context: Context, val spec: KeySpec, private val quick: Boolean = false, private val numpad: Boolean = false) : View(context) {
-        private val colors = KeyColors(context)
+
+    /** [hint] is the symbol this key types when held, drawn small in its corner. */
+    private class KeyCap(
+        context: Context,
+        val spec: KeySpec,
+        private val colors: KeyColors,
+        private val quick: Boolean = false,
+        private val numpad: Boolean = false,
+        val hint: String? = null,
+        /** A number-row digit on the letters page: drawn at [CALM_DIGIT_SCALE] so the letters lead. */
+        private val calm: Boolean = false,
+    ) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.label
@@ -1046,13 +1429,20 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         }
         private val baseIcon: Drawable? = if (spec.icon != 0) ContextCompat.getDrawable(context, spec.icon)?.mutate() else null
         private val lockedIcon: Drawable? by lazy { ContextCompat.getDrawable(context, R.drawable.odicto_ic_shift_locked)?.mutate() }
-        private val icon: Drawable? get() = if (accent && spec.key == Key.SHIFT) lockedIcon else baseIcon
+        private val armedIcon: Drawable? by lazy { ContextCompat.getDrawable(context, R.drawable.odicto_ic_shift_on)?.mutate() }
+        private val icon: Drawable? get() = when {
+            spec.key != Key.SHIFT -> baseIcon
+            accent -> lockedIcon
+            armed -> armedIcon
+            else -> baseIcon
+        }
         /** Shift, backspace, mode and enter keys sit one step darker than the letters. */
         private val function = spec.key != Key.CHARACTER && spec.key != Key.SPACE
         private var label: String = spec.label
         private var actionLabel: String? = null
         private var pressed = false
         private var accent = false
+        private var armed = false
 
         init {
             isClickable = true
@@ -1081,8 +1471,18 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
         fun applyShift(shifted: Boolean) {
             val letter = spec.output.length == 1 && spec.output[0].isLetter()
-            label = if (spec.key == Key.CHARACTER && letter && shifted) spec.output.uppercase() else spec.label
+            val next = if (spec.key == Key.CHARACTER && letter && shifted) spec.output.uppercase() else spec.label
+            // Shift changes only the letters; the other forty keys keep their picture.
+            if (next == label) return
+            label = next
             contentDescription = actionLabel ?: label
+            invalidate()
+        }
+
+        /** Shift is on for the next letter only, by a tap or by the keyboard at a sentence start. */
+        fun setArmed(on: Boolean) {
+            if (armed == on) return
+            armed = on
             invalidate()
         }
 
@@ -1101,9 +1501,26 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val density = resources.displayMetrics.density
-            val radius = 8f * density
+            val radius = KEY_RADIUS_DP * density
+            val w = width.toFloat()
+            val h = height.toFloat()
+            // A resting key is a cap on a 1.5dp underside lip. On contact the lip disappears and the face drops
+            // 0.8dp into the deck, in the same frame as the touch: no animation stands between finger and key.
+            val lip = KEY_LIP_DP * density
+            val faceTop = if (pressed) KEY_SINK_DP * density else 0f
+            val faceBottom = if (pressed) h else h - lip
+            val mid = (faceTop + faceBottom) / 2f
 
             fill.style = Paint.Style.FILL
+            fill.shader = null
+            if (!pressed && isEnabled) {
+                fill.color = when {
+                    accent -> colors.accentShadow
+                    function -> colors.functionShadow
+                    else -> colors.shadow
+                }
+                canvas.drawRoundRect(0f, lip, w, h, radius, radius, fill)
+            }
             fill.color = when {
                 pressed -> colors.pressed
                 accent -> colors.accent
@@ -1111,39 +1528,46 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 function -> colors.function
                 else -> colors.normal
             }
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, fill)
+            canvas.drawRoundRect(0f, faceTop, w, faceBottom, radius, radius, fill)
+            if (!pressed && isEnabled && android.graphics.Color.alpha(colors.highlight) != 0) drawRim(canvas, density, radius, faceBottom)
 
             if (spec.key == Key.SPACE) {
-                val tickW = width * 0.16f
-                val tickH = 3f * density
-                val left = (width - tickW) / 2f
-                val top = (height - tickH) / 2f
+                val tickW = w * 0.14f
+                val tickH = 2.5f * density
+                val left = (w - tickW) / 2f
+                val top = mid - tickH / 2f
                 fill.color = if (pressed) colors.label else colors.spaceTick
                 canvas.drawRoundRect(left, top, left + tickW, top + tickH, tickH, tickH, fill)
-                drawCursorCue(canvas, density, left, left + tickW)
+                drawCursorCue(canvas, density, left, left + tickW, mid)
                 return
             }
 
             val action = actionLabel
             if (action != null) {
-                fill.style = Paint.Style.FILL
-                fill.color = if (accent) colors.onAccent else if (isEnabled) colors.label else colors.labelDisabled
                 val scale = if (action.length > 4) 0.64f else 0.8f
                 text.textSize = glyphSp() * density * scale
                 text.typeface = typefaceFor(context)
-                val baseline = height / 2f - (text.descent() + text.ascent()) / 2f
-                canvas.drawText(action, width / 2f, baseline, text)
+                // The label is drawn with the text paint: on the jade action key it needs the on-accent ink.
+                text.color = if (accent) colors.onAccent else if (isEnabled) colors.label else colors.labelDisabled
+                val baseline = mid - (text.descent() + text.ascent()) / 2f
+                canvas.drawText(action, w / 2f, baseline, text)
+                text.color = colors.label
                 return
             }
 
             val drawable = icon
             if (drawable != null) {
                 val size = min(width, height) * 0.42f
-                val left = (width - size) / 2f
-                val top = (height - size) / 2f
+                val left = (w - size) / 2f
+                val top = mid - size / 2f
                 drawable.setBounds(left.toInt(), top.toInt(), (left + size).toInt(), (top + size).toInt())
                 // Tint the vector to the label colour so it matches the text keys.
-                drawable.setTint(if (accent) colors.onAccent else if (isEnabled) colors.label else colors.labelDisabled)
+                drawable.setTint(when {
+                    accent -> colors.onAccent
+                    armed && spec.key == Key.SHIFT -> colors.armed
+                    isEnabled -> colors.label
+                    else -> colors.labelDisabled
+                })
                 drawable.draw(canvas)
                 return
             }
@@ -1156,15 +1580,51 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 text.textSize = glyphSp() * density * 1.45f
                 text.typeface = typefaceFor(context)
                 text.getTextBounds(label, 0, 1, inkBounds)
-                canvas.drawText(label, width / 2f, height / 2f - inkBounds.exactCenterY(), text)
+                canvas.drawText(label, w / 2f, mid - inkBounds.exactCenterY(), text)
                 return
             }
             // Size and typeface follow the user's key preference rather than a fixed value baked in.
-            val scale = if (numpad) 1.45f else if (spec.control) 0.78f else 1f
-            text.textSize = glyphSp() * density * scale
+            val scale = if (numpad) 1.45f else if (spec.control) 0.78f else if (calm) CALM_DIGIT_SCALE else 1f
             text.typeface = typefaceFor(context)
-            val baseline = height / 2f - (text.descent() + text.ascent()) / 2f
-            canvas.drawText(label, width / 2f, baseline, text)
+            if (hint != null) {
+                // Quiet and in the corner: it tells where the symbol is without competing with the letter.
+                text.textSize = glyphSp() * density * HINT_SCALE
+                text.color = if (pressed) colors.label else colors.hint
+                text.textAlign = Paint.Align.RIGHT
+                canvas.drawText(hint, w - HINT_INSET_END_DP * density, faceTop + HINT_INSET_TOP_DP * density - text.ascent(), text)
+                text.color = colors.label
+                text.textAlign = Paint.Align.CENTER
+            }
+            text.textSize = glyphSp() * density * scale
+            val baseline = mid - (text.descent() + text.ascent()) / 2f
+            canvas.drawText(label, w / 2f, baseline, text)
+        }
+
+        private var rimShader: android.graphics.Shader? = null
+        private var rimShaderFor = -1f
+
+        /**
+         * A 0.75dp specular rim along the top of a dark keycap. It fades out down the corners, so it reads as light
+         * catching a milled edge rather than as an outline.
+         */
+        private fun drawRim(canvas: Canvas, density: Float, radius: Float, faceBottom: Float) {
+            val stroke = KEY_RIM_DP * density
+            val fade = radius * 1.2f
+            if (rimShaderFor != fade) {
+                rimShader = android.graphics.LinearGradient(0f, 0f, 0f, fade, colors.highlight,
+                    colors.highlight and 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP)
+                rimShaderFor = fade
+            }
+            val half = stroke / 2f
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = stroke
+            fill.shader = rimShader
+            canvas.save()
+            canvas.clipRect(0f, 0f, width.toFloat(), fade)
+            canvas.drawRoundRect(half, half, width - half, faceBottom - half, radius - half, radius - half, fill)
+            canvas.restore()
+            fill.shader = null
+            fill.style = Paint.Style.FILL
         }
 
         private fun glyphSp(): Float = GLYPH_SP[VoicePreferences.state.value.keys.keySize] ?: 17.6f
@@ -1173,16 +1633,15 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private val cuePath = android.graphics.Path()
 
         /** Small chevrons either side of the grip on every space bar: it slides the cursor when held and dragged. */
-        private fun drawCursorCue(canvas: Canvas, density: Float, gripLeft: Float, gripRight: Float) {
+        private fun drawCursorCue(canvas: Canvas, density: Float, gripLeft: Float, gripRight: Float, cy: Float) {
             val gap = 12f * density
             val reach = 3.5f * density
             val half = 4.5f * density
-            val cy = height / 2f
             val style = fill.style
             val color = fill.color
             val stroke = fill.strokeWidth
             fill.style = Paint.Style.STROKE
-            fill.strokeWidth = 1.6f * density
+            fill.strokeWidth = 1.4f * density
             fill.strokeCap = Paint.Cap.ROUND
             fill.strokeJoin = Paint.Join.ROUND
             fill.color = if (pressed) colors.label else colors.spaceCue
@@ -1203,11 +1662,21 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
      * visible on the next keyboard open instead of after a restart.
      */
     fun refreshAppearance() {
-        showPage(activePage)
+        rebuild(activePage)
         invalidate()
     }
 
     companion object {
+        /** Keycap craft: corner radius, underside lip, how far a pressed face sinks, and the dark-theme rim glint. */
+        private const val KEY_RADIUS_DP = 8.5f
+        private const val KEY_LIP_DP = 1.5f
+        private const val KEY_SINK_DP = 0.8f
+        private const val KEY_RIM_DP = 0.75f
+        /** The hold-symbol hint: a share of the letter size, inset from the face's top-end corner. */
+        private const val HINT_SCALE = 0.45f
+        private const val HINT_INSET_END_DP = 5.5f
+        private const val HINT_INSET_TOP_DP = 3.5f
+        private const val CALM_DIGIT_SCALE = 0.9f
         private val KEY_HEIGHT_DP = mapOf(
             KeySettings.SIZE_SMALL to 46f,
             KeySettings.SIZE_MEDIUM to 52f,
@@ -1279,6 +1748,17 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private const val MIN_SPLIT_PITCH_DP = 48f
         private const val SPLIT_PITCH_BUDGET = 12
         private const val SPLIT_COLUMNS = 5
+        /** Marks the nine-letter row, whose end keys take the empty half-slots beside them. */
+        private val EDGE_REACH = Any()
+        private const val HOLD_MS = 300L
+        /** A touch becomes a glide after travelling this many key widths from where it landed... */
+        private const val GLIDE_START_KEYS = 0.65f
+        /** ...or this many, when it has already reached another letter key. */
+        private const val GLIDE_CROSS_KEYS = 0.4f
+        private const val GLIDE_STEP_DP = 3f
+        private const val GLIDE_HEAD_DP = 6.5f
+        private const val GLIDE_TAIL_DP = 1.5f
+        private const val GLIDE_FADE_MS = 280L
         private const val PUNCT_SHOW_MS = 170L
         private const val PUNCT_SLIDE_DP = 28f
         private const val PUNCT_CELL_DP = 34f
@@ -1341,15 +1821,18 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             ),
         )
 
+        /**
+         * The 123 page has the shape of the letters page, and every symbol sits where the letter that
+         * types it on a hold sits (see [HoldSymbols]): one map to learn, not two. The marks used most
+         * are on the two lower rows, next to the thumbs.
+         */
         private val NUMBERS_LAYOUT: List<List<KeySpec>> = listOf(
             listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { char(it) },
-            listOf("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"").map { char(it) },
-            listOf("#", "%", "*", "+", "=", "_", "[", "]", "<", ">").map { char(it) },
-            listOf(
-                control(Key.SYMBOLS, "#+=", 1.5f), char("."), char(","), char("?"), char("!"),
+            HoldSymbols.TOP_ROW.map { char(it) },
+            HoldSymbols.HOME_ROW.map { char(it) },
+            listOf(control(Key.SYMBOLS, "#+=", 1.5f)) + HoldSymbols.BOTTOM_ROW.map { char(it) } +
                 icon(Key.BACKSPACE, "Backspace", 1.5f, R.drawable.odicto_ic_backspace),
-            ),
-            bottomRow(Key.LETTERS, "ABC", "'", "+"),
+            symbolBottomRow(),
         )
 
         // The user asked for currency, bullets, and arrows, so they are first on the page rather
@@ -1357,31 +1840,23 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private val SYMBOLS_LAYOUT: List<List<KeySpec>> = listOf(
             listOf("₹", "€", "£", "¥", "¢", "•", "▪", "‣", "⁃", "◦").map { char(it) },
             listOf("→", "←", "↑", "↓", "↔", "↕", "▶", "◀", "▲", "▼").map { char(it) },
-            listOf("{", "}", "\\", "|", "~", "^", "“", "”", "‘", "’").map { char(it) },
-            listOf(
-                control(Key.NUMBERS, "123", 1.5f), char("`"), char("¡"), char("𝕏"), char("™"),
+            listOf("~", "^", "`", "°", "“", "”", "‘", "’", "…", "—").map { char(it) },
+            listOf(control(Key.NUMBERS, "123", 1.5f)) + listOf("¡", "¿", "×", "÷", "𝕏", "™", "©").map { char(it) } +
                 icon(Key.BACKSPACE, "Backspace", 1.5f, R.drawable.odicto_ic_backspace),
-            ),
-            listOf(
-                control(Key.LETTERS, "ABC", 1.2f),
-                KeySpec(Key.CHARACTER, "X", "X", 0.72f),
-                KeySpec(Key.CHARACTER, "©", "©", 0.72f),
-                KeySpec(Key.SPACE, "Space", " ", 6.06f),
-                KeySpec(Key.CHARACTER, "°", "°", 0.6f),
-                icon(Key.ENTER, "Enter", 0.7f, R.drawable.odicto_ic_enter),
-            ),
+            symbolBottomRow(),
         )
 
         /**
-         * Bottom row for the symbol pages, which still keep a mark on each side of the spacebar.
-         * Weights: 1.35 + 0.9 + 6.13 + 0.62 + 1.0 = 10.
+         * One bottom row for both symbol pages. Slash sits beside period for URLs and fractions.
+         * Keeping it out of the home row aligns both halves with the letters on a split keyboard.
          */
-        private fun bottomRow(mode: Key, modeLabel: String, before: String, after: String) = listOf(
-            control(mode, modeLabel, 1.35f),
-            KeySpec(Key.CHARACTER, before, before, 0.9f),
-            KeySpec(Key.SPACE, "Space", " ", SPACE_WEIGHT),
-            KeySpec(Key.CHARACTER, after, after, 0.62f),
-            icon(Key.ENTER, "Enter", 1f, R.drawable.odicto_ic_enter),
+        private fun symbolBottomRow() = listOf(
+            control(Key.LETTERS, "ABC", 1.5f),
+            char(","),
+            KeySpec(Key.SPACE, "Space", " ", 4f),
+            char("."),
+            char("/"),
+            icon(Key.ENTER, "Enter", 1.5f, R.drawable.odicto_ic_enter),
         )
     }
 }

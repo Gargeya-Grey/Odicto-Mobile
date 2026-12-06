@@ -24,6 +24,10 @@ export type VoiceSettings = {
   hapticLevel: number;
   tapTolerance: 0 | 1 | 2;
   autocorrectEnabled: boolean;
+  /** On-device glide (swipe) typing. Older native builds omit it; treat missing as on. */
+  glideTypingEnabled: boolean;
+  /** Romanized Hindi for Groq and Live. Older native builds omit it; treat missing as off. */
+  hinglishOutput: boolean;
   keySize: 'small' | 'medium' | 'large';
   keyFont: 'system' | 'instrument';
   pinnedEmoji: string[];
@@ -47,7 +51,10 @@ export type HistoryItem = {
   outcome: string;
   createdAt: number;
 };
-export const voice = registerPlugin<{
+/** Words the keyboard learned from "+ Word". Stored only on this device. */
+export type PersonalWordsResult = { words: string[] };
+
+export type OdictoVoicePlugin = {
   status(): Promise<VoiceSettings>;
   openrouterModels(): Promise<{ models: OpenRouterModel[] }>;
   geminiModels(): Promise<{ models: GeminiModel[] }>;
@@ -61,4 +68,11 @@ export const voice = registerPlugin<{
   ): Promise<void>;
   history(): Promise<{ entries: HistoryItem[] }>;
   feedback(): Promise<void>;
-}>('OdictoVoice');
+  /** Optional: older native builds do not have the personal dictionary. */
+  personalWords?(): Promise<PersonalWordsResult>;
+  addPersonalWord?(args: { word: string }): Promise<PersonalWordsResult>;
+  removePersonalWord?(args: { word: string }): Promise<PersonalWordsResult>;
+  clearPersonalWords?(): Promise<PersonalWordsResult>;
+};
+
+export const voice = registerPlugin<OdictoVoicePlugin>('OdictoVoice');

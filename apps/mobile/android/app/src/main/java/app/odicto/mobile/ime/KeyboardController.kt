@@ -21,6 +21,7 @@ import app.odicto.mobile.R
 import app.odicto.mobile.dictation.DictationCoordinator
 import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.overlay.VoiceControlView
+import app.odicto.mobile.storage.PersonalDictionary
 import app.odicto.mobile.storage.VoicePreferences
 import kotlin.math.abs
 
@@ -46,6 +47,8 @@ class KeyboardController(
     private val functionRow: LinearLayout = root.findViewById(R.id.function_row)
     private val emojiPanel: LinearLayout = root.findViewById(R.id.emoji_panel)
     private val clipboardPanel: LinearLayout = root.findViewById(R.id.clipboard_panel)
+    /** The running icon tint fade of each dock segment, so a quick reopen replaces it instead of fighting it. */
+    private val dockTints = mutableMapOf<Int, android.animation.ValueAnimator>()
     private val noticeBanner: TextView = root.findViewById(R.id.ime_notice)
     private val handler = Handler(Looper.getMainLooper())
     private val clipboard = ClipboardPanel(context)
@@ -81,11 +84,45 @@ class KeyboardController(
     private data class CorrectionUndo(val original: String, val replacement: SpellingWord)
     private var correctionUndo: CorrectionUndo? = null
     private val spellingStrip = SpellingStrip(root.findViewById(R.id.ime_suggestions), ::chooseSpelling,
-        keep = ::keepTyped, undo = { feedback(); undoSpelling() }, covered = ::onAssistanceCovered)
+        keep = ::keepTyped, undo = { feedback(); undoSpelling() }, covered = ::onAssistanceCovered,
+        chooseGlide = { word -> if (!chooseGlide(word)) refreshSpelling() },
+        learn = ::learnWord)
     private val assistance: View = root.findViewById(R.id.ime_assistance)
+    private val pasteSlot: View = root.findViewById(R.id.ime_paste)
+    private val contentSlot: View = root.findViewById(R.id.ime_content)
     private val pasteChip = PasteChip(root.findViewById(R.id.ime_paste), ::pasteSuggested, ::dismissPaste)
+    /** False in fields that hold an identifier (email, address, user name): no capital is added there. */
+    private var capsField = false
+    private var capsProbedAt = -1L
+    private var queuedCapsProbe = -1L
+    private val capsProbe = Runnable {
+        queuedCapsProbe = -1L
+        probeCapital()
+    }
     private var assistanceCovered = false
     private var pasteTimer: Runnable? = null
+
+    /**
+     * The last glided word while it is still exactly the text before the cursor: [text] is what was
+     * inserted (with its automatic leading space, when [spaced]) and starts at [start]. Any key, cursor
+     * move, focus change, collapse, voice or Polish ends it (see [currentGlide]). While it lasts, one
+     * Backspace removes the whole word and the other [words] can replace it.
+     */
+    private data class GlideCommit(
+        val connection: InputConnection,
+        val epoch: Long,
+        val generation: Long,
+        val start: Int,
+        val text: String,
+        val spaced: Boolean,
+        val words: List<String>,
+        val chosen: String,
+        val title: Boolean,
+        val capsLock: Boolean,
+        /** The word among [words] read from the path's corners that no list holds, until it is saved. */
+        val unknown: String? = null,
+    )
+    private var lastGlide: GlideCommit? = null
 
     fun refreshAppearance() {
         refreshSpelling()
@@ -99,18 +136,22 @@ class KeyboardController(
 
     init {
         quickKeys.useQuickRow()
-        keyboard.setUppercaseChoiceListener(::uppercaseChoice)
+        keyboard.setHoldChoiceListener(::holdChoice)
+        keyboard.setDeferredLetterListener(::deferredLetter)
+        keyboard.setAutoShiftRefusedListener { sentenceCap = false }
+        keyboard.setGlideListener(::onGlide)
         root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) keyViews.forEach { it.cancelTouch() }
         }
         keyViews.forEach { view ->
             view.setOnKeyListener(::onKey)
-            view.setBackspaceReleaseListener(::finishDeleteBurst)
+            view.setBackspaceReleaseListener { finishDeleteBurst(); syncAutoShift() }
             view.setBackspaceRepeatGate(::prepareDeleteRepeat)
             view.setDragListener(::onSpaceDrag) { gestureAllowed() }
         }
         listOf(R.id.ime_keyboard_toggle, R.id.ime_undo, R.id.ime_polish).forEach { PressSurface.styleIcon(root.findViewById(it)) }
-        for (index in 0 until functionRow.childCount) PressSurface.styleIcon(functionRow.getChildAt(index))
+        functionRow.background = PressSurface.dockCapsule(functionRow)
+        for (index in 0 until functionRow.childCount) PressSurface.styleDockIcon(functionRow.getChildAt(index))
         functionRow.findViewById<ImageButton>(R.id.function_mic).setOnClickListener { toggleVoice() }
         functionRow.findViewById<ImageButton>(R.id.function_emoji).setOnClickListener { toggleEmoji() }
         functionRow.findViewById<ImageButton>(R.id.function_clipboard).setOnClickListener { toggleClipboard() }
@@ -136,9 +177,37 @@ class KeyboardController(
         val mic = functionRow.findViewById<View>(R.id.function_mic) ?: return
         val stripVisible = voiceControl?.visibility == View.VISIBLE
         mic.visibility = if (stripVisible) View.GONE else View.VISIBLE
+        functionRow.background?.invalidateSelf()
+    }
+
+    /**
+     * The open panel's dock segment glows: the selected fill fades in under it and its icon turns to the accent ink.
+     * [active] null puts every segment back to rest.
+     */
+    private fun markDock(active: View?) {
+        val rest = context.getColor(R.color.odicto_toolbar_icon)
+        val lit = context.getColor(R.color.odicto_accent)
+        for (id in listOf(R.id.function_emoji, R.id.function_clipboard)) {
+            val button = functionRow.findViewById<ImageButton>(id) ?: continue
+            val on = button === active
+            if (button.isSelected == on) continue
+            button.isSelected = on
+            val from = button.imageTintList?.defaultColor ?: rest
+            val to = if (on) lit else rest
+            dockTints.remove(id)?.cancel()
+            if (!PressSurface.canAnimate(button)) { button.imageTintList = android.content.res.ColorStateList.valueOf(to); continue }
+            dockTints[id] = android.animation.ValueAnimator.ofArgb(from, to).apply {
+                duration = DOCK_TINT_MS
+                interpolator = PressSurface.SMOOTH_OUT
+                addUpdateListener { button.imageTintList = android.content.res.ColorStateList.valueOf(it.animatedValue as Int) }
+                start()
+            }
+        }
+        functionRow.background?.invalidateSelf()
     }
 
     fun onStartInput(info: EditorInfo?) {
+        lastGlide = null
         clearSpelling()
         refreshAppearance()
         keyViews.forEach { it.cancelTouch() }
@@ -157,6 +226,7 @@ class KeyboardController(
         capability(functionRow.findViewById(R.id.function_clipboard), EditorPolicy.clipboardPermits(info))
         keyboard.setShifted(false)
         editorTail.clear()
+        capsField = EditorPolicy.autoCapPermits(info)
         sentenceCap = if (EditorPolicy.typingAssistPermits(info)) null else false
         enterKind = ImeActions.resolve(info)
         val enterLabel = ImeActions.displayLabel(info, enterKind)
@@ -171,6 +241,8 @@ class KeyboardController(
 
     fun onFinishInput() {
         editorInfo = null
+        lastGlide = null
+        keyboard.setGlideEnabled(false)
         clearSpelling()
         keyViews.forEach { it.cancelTouch() }
         finishDeleteBurst()
@@ -181,6 +253,7 @@ class KeyboardController(
         deleteBurst = false
         editorTail.clear()
         sentenceCap = null
+        capsField = false
         closePanels()
         // Hidden while there is no field; the offer itself is kept for the next one.
         refreshPaste()
@@ -189,6 +262,12 @@ class KeyboardController(
     fun onSelectionChanged(start: Int, end: Int) = onSelectionChanged(-1, -1, start, end, -1, -1)
 
     fun onSelectionChanged(oldStart: Int, oldEnd: Int, start: Int, end: Int, composingStart: Int, composingEnd: Int) {
+        trackSelection(oldStart, oldEnd, start, end, composingStart, composingEnd)
+        // Whatever the report meant for the cursor, the keys must not keep promising an old capital.
+        syncAutoShift()
+    }
+
+    private fun trackSelection(oldStart: Int, oldEnd: Int, start: Int, end: Int, composingStart: Int, composingEnd: Int) {
         editorSession.composingStart = composingStart
         editorSession.composingEnd = composingEnd
         if (start == end && cursorAcknowledgments.contains(start) && SystemClock.uptimeMillis() - cursorMovedAt <= 500) {
@@ -219,7 +298,13 @@ class KeyboardController(
         if (editorSession.acknowledgeTyping(oldStart, oldEnd, start, end)) return
         if (editorSession.plausible(start, end)) {
             if (start != selectionStart || end != selectionEnd ||
-                oldStart >= 0 && !editorSession.plausible(oldStart, oldEnd)) editorSession.ambiguous = true
+                oldStart >= 0 && !editorSession.plausible(oldStart, oldEnd)) {
+                editorSession.ambiguous = true
+                // An apparent return to an old position might be a real cursor move.
+                invalidateHeldLetter()
+                // The glided word may no longer sit before the cursor: retire its choices.
+                if (lastGlide != null) { lastGlide = null; refreshSpelling() }
+            }
             return
         }
         onExternalEdit(start, end)
@@ -239,6 +324,46 @@ class KeyboardController(
         sentenceCap = null
         selectionStart = start
         selectionEnd = end
+        syncAutoShift()
+    }
+
+    /**
+     * Whether the next letter will be typed as a capital: true or false when that is known without
+     * asking the field, null when only a read of the text before the cursor can tell.
+     */
+    private fun pendingCapital(): Boolean? {
+        if (!capsField || !EditorPolicy.typingAssistPermits(editorInfo) || editorSession.ambiguous) return false
+        sentenceCap?.let { return it }
+        return editorTail.knownSuffix()?.let { TypingAssist.shouldAutoCap(it.takeLast(CAPS_CONTEXT)) }
+    }
+
+    /**
+     * Shows on the keys what the next letter will be. An unknown state is resolved by the same short
+     * read the next key press would make, once per cursor position, after a pause and never inside a
+     * key press, a held backspace, voice or Polish work. Only while the letters are on screen.
+     */
+    private fun syncAutoShift() {
+        val pending = pendingCapital()
+        keyboard.setAutoShift(pending == true)
+        val next = if (pending == null && capsProbeAllowed()) editGeneration else -1L
+        if (next == queuedCapsProbe) return
+        if (queuedCapsProbe >= 0) handler.removeCallbacks(capsProbe)
+        queuedCapsProbe = next
+        if (next >= 0) handler.postDelayed(capsProbe, CAPS_PROBE_MS)
+    }
+
+    private fun capsProbeAllowed(): Boolean = typingExpanded && keyboard.showsLetters() && !deleteBurst &&
+        !editorSession.pending && capsProbedAt != editGeneration && gestureAllowed() &&
+        EditorPolicy.autoCapPermits(service.currentInputEditorInfo ?: editorInfo)
+
+    private fun probeCapital() {
+        if (!capsProbeAllowed() || pendingCapital() != null) return
+        val connection = connectionProvider() ?: return
+        if (editorSession.connection !== connection) return
+        capsProbedAt = editGeneration
+        // Unreadable now: the next key press decides, as it always has.
+        if (readBefore(connection, TAIL) == null) return
+        keyboard.setAutoShift(pendingCapital() == true)
     }
 
     private fun onKey(spec: OdictoKeyboardView.KeySpec) {
@@ -247,6 +372,9 @@ class KeyboardController(
             OdictoKeyboardView.Key.SPACE -> KeyLatencyProbe.Outcome.SPACE_DISPATCH
             else -> KeyLatencyProbe.Outcome.OTHER_DISPATCH
         })
+        // Read before the key ends it: only the first Backspace right after a glide may use it.
+        val glided = currentGlide()
+        lastGlide = null
         invalidateHeldLetter()
         resetCursorWindow()
         val connection = connectionProvider()
@@ -297,11 +425,11 @@ class KeyboardController(
         when (spec.key) {
             OdictoKeyboardView.Key.CHARACTER -> {
                 var text = spec.output
-                if (assist && text.length == 1 && text[0].isLowerCase()) {
+                if (assist && capsField && text.length == 1 && text[0].isLetter()) {
                     val cap = sentenceCap ?: TypingAssist.shouldAutoCap(
-                        editorTail.textBefore(16) { readBefore(connection, TAIL) },
+                        editorTail.textBefore(CAPS_CONTEXT) { readBefore(connection, TAIL) },
                     )
-                    if (cap) text = text.uppercase()
+                    if (cap && text[0].isLowerCase()) text = text.uppercase()
                 }
                 write(connection, text, spec, epoch)
                 sentenceCap = if (assist) when {
@@ -345,6 +473,18 @@ class KeyboardController(
                 lastWasSpace = false
             }
             OdictoKeyboardView.Key.BACKSPACE -> {
+                if (spec.repeatOrdinal == 0 && glided != null && glided.connection === connection &&
+                    deleteGlided(connection, glided)) {
+                    // The whole glided word went at once. A continuing hold deletes on from here.
+                    if (connectionProvider() === connection && selectionStart >= 0) {
+                        finishDeleteBurst()
+                        deleteConnection = connection
+                        deleteBurst = true
+                        deleteRepeat.start(editorSession.epoch)
+                    }
+                    refreshSpelling()
+                    return
+                }
                 if (spec.repeatOrdinal == 0 && undoSpelling()) {
                     // Undo consumes only the initial press. A continuing hold still owns repeat.
                     if (keepOriginal != null && connectionProvider() === connection && spellingAllowed()) {
@@ -378,7 +518,7 @@ class KeyboardController(
         // Opening the typing area is the user choosing to type, not to paste.
         if (expanded && service.pasteSuggestion.current() != null) service.pasteSuggestion.spend()
         typingExpanded = expanded
-        if (!expanded) clearSpelling()
+        if (!expanded) { clearSpelling(); lastGlide = null }
         refreshSpelling()
     }
 
@@ -388,17 +528,69 @@ class KeyboardController(
             spellingWord = null; correctionUndo = null; keepOriginal = null
         }
         val word = spellingWord
-        spellingStrip.render(allowed && keyboard.visibility == View.VISIBLE, word?.text, correctionUndo?.original,
-            word != null && startsSentence(word), word != null && word == keepOriginal)
-        layoutAssistance()
+        // The glide's other words show whether or not autocorrect is on; a single word offers no choice
+        // unless it is an unknown word the user may save.
+        val glide = if (typingExpanded && glideAllowed()) currentGlide()?.takeIf { it.words.size > 1 || it.unknown == it.chosen } else null
+        val learnable = if (glide == null && correctionUndo == null) learnCandidate() else null
+        spellingStrip.render((allowed || glide != null || learnable != null) && keyboard.visibility == View.VISIBLE, word?.text,
+            correctionUndo?.original, word != null && startsSentence(word), word != null && word == keepOriginal,
+            glide?.words.orEmpty(), glide?.chosen, learnable, personal().lowercase, glide?.unknown?.takeIf { it == glide.chosen })
+        // refreshPaste lays the shared slot out once for both.
         refreshPaste()
+        syncAutoShift()
+        syncGlide()
     }
 
     /** The replacement the spacebar applies; the curated table covers the moment before the lexicon loads. */
     private fun autocorrectFor(word: SpellingWord): String? {
         val start = startsSentence(word)
-        val engine = EnglishSpelling.loaded() ?: return EnglishSpelling.builtinCorrection(word.text, start)
-        return engine.autocorrect(word.text, start)
+        val custom = personal().lowercase
+        val engine = EnglishSpelling.loaded() ?: return EnglishSpelling.builtinCorrection(word.text, start, custom)
+        return engine.autocorrect(word.text, start, custom)
+    }
+
+    /** The user's own words: the personal dictionary, then the one-word vocabulary hints. */
+    private fun personal(): PersonalDictionary.Combined =
+        PersonalDictionary.combinedWith(VoicePreferences.state.value.vocabularyHints)
+
+    /**
+     * Learning acts where glide may (prose and search fields only: never a password, number, phone,
+     * email, web address, a field that asks for no personalized learning, or Odicto's own fields),
+     * while the typing area is open, nothing else holds the editor, and the cursor is known.
+     */
+    private fun learnAllowed(): Boolean = typingExpanded &&
+        EditorPolicy.glidePermits(service.currentInputEditorInfo ?: editorInfo) && gestureAllowed() &&
+        !editorSession.ambiguous && editorSession.composingStart < 0
+
+    /** The typed word just before the cursor, three letters or more, while learning is allowed; else null. */
+    private fun learnCandidate(): String? {
+        if (!learnAllowed() || selectionStart < 0 || selectionStart != selectionEnd) return null
+        return SpellingWord.atCursor(editorTail.knownSuffix(), selectionStart, editorSession.epoch)?.text?.takeIf { it.length >= 3 }
+    }
+
+    /**
+     * "+ word" in the strip. A glided unknown word is saved as it stands in the field and stays put;
+     * a typed word is saved, then ends with a space as a picked suggestion does. Revalidates the field
+     * and the word first; nothing is saved when either changed.
+     */
+    private fun learnWord(word: String) {
+        val glide = currentGlide()
+        if (glide != null && glide.unknown != null && glide.chosen == word) {
+            if (!glideAllowed() || !learnAllowed()) { lastGlide = null; refreshSpelling(); return }
+            val saved = if (glide.capsLock) word else glide.text.trimStart()
+            feedback()
+            if (PersonalDictionary.add(context, saved)) notice("Saved “$saved” to your dictionary.")
+            lastGlide = glide.copy(unknown = null)
+            refreshSpelling()
+            return
+        }
+        if (learnCandidate() != word || editorSession.connection !== connectionProvider()) { refreshSpelling(); return }
+        feedback()
+        if (!PersonalDictionary.add(context, word)) { refreshSpelling(); return }
+        // The saved word is never corrected; keeping it also covers an engine that has not reloaded.
+        spellingWord?.takeIf { it.text == word }?.let { keepOriginal = it }
+        onKey(OdictoKeyboardView.KeySpec(OdictoKeyboardView.Key.SPACE, "Space", " ", 1f))
+        notice("Saved “$word” to your dictionary.")
     }
 
     /** True only on evidence: the field start, or a sentence end before the word. */
@@ -481,12 +673,14 @@ class KeyboardController(
         val copyable = !voice.busy && (voice.finalText.isNotBlank() || voice.interim.isNotBlank())
         val left = if (voice.busy && row.width > 0) (row.width - cell * 6).coerceAtLeast(cell * 3) else cell * 2
         val right = if (voice.busy || copyable) cell * 3 else cell * 2
-        listOf(assistance, root.findViewById<View>(R.id.ime_paste)).forEach { slot ->
-            val params = slot.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return@forEach
-            if (params.leftMargin == left && params.rightMargin == right) return@forEach
+        fun place(slot: View) {
+            val params = slot.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+            if (params.leftMargin == left && params.rightMargin == right) return
             params.leftMargin = left; params.rightMargin = right
             slot.layoutParams = params
         }
+        place(assistance)
+        place(pasteSlot)
     }
 
     /** True while a status line hides the strip: Space then must not apply an unseen correction. */
@@ -693,7 +887,7 @@ class KeyboardController(
             else -> KeyLatencyProbe.Outcome.COMMIT_REJECTED
         })
         if (!accepted) {
-                editorTail.clear()
+            editorTail.clear()
             selectionStart = -1
             selectionEnd = -1
             return
@@ -706,12 +900,11 @@ class KeyboardController(
             if (at >= 0) at + text.length else null
         } else if (replacing) editorTail.afterReplace(at, text) else editorTail.afterInsert(if (selectionStart == selectionEnd) at else -1, text)
         editorSession.submitted(EditorSessionState.Snapshot(cursor ?: -1, cursor ?: -1, editorTail.knownSuffix(), editorTail.complete), 0, false, SystemClock.uptimeMillis())
+        val letterKey = spec?.takeIf { it.key == OdictoKeyboardView.Key.CHARACTER && text.length == 1 && text[0].isLetter() }
         if (cursor != null) {
             selectionStart = cursor
             selectionEnd = cursor
-            if (spec?.key == OdictoKeyboardView.Key.CHARACTER && text.length == 1 && text[0].isLowerCase()) {
-                heldLetter = HeldLetter(spec, connection, cursor, text, editGeneration)
-            }
+            if (letterKey != null) heldLetter = HeldLetter(letterKey, connection, cursor, text, editGeneration)
         }
     }
 
@@ -928,8 +1121,215 @@ class KeyboardController(
             lastWasSpace = false
             invalidateHeldLetter()
             feedback()
+            syncAutoShift()
             if (BuildConfig.DEBUG) KeyLatencyProbe.cursor(started, SystemClock.elapsedRealtimeNanos())
         }
+    }
+
+    /**
+     * Glide typing acts only with the user's switch on, in a field [EditorPolicy.glidePermits], on the
+     * letters page, and while no voice request, Polish or AI selection is running.
+     */
+    private fun glideAllowed(): Boolean = VoicePreferences.state.value.keys.glideTypingEnabled &&
+        EditorPolicy.glidePermits(service.currentInputEditorInfo ?: editorInfo) && gestureAllowed() && keyboard.showsLetters()
+
+    /** Turns glide on the key grid on or off to match [glideAllowed]; off ends a glide in progress. */
+    private fun syncGlide() {
+        val allowed = glideAllowed()
+        keyboard.setGlideEnabled(allowed)
+        if (allowed) GlideDecoder.preload(context) else lastGlide = null
+    }
+
+    /**
+     * A finished glide. The touch-down already typed the first letter, as a tap does; the glided word
+     * replaces exactly that letter after a fresh read shows it still sits before the cursor. A letter
+     * that waited for its release was never typed, so the word is simply inserted. Anything that cannot
+     * be confirmed is left as it is: nothing is deleted blind and nothing is sent twice.
+     */
+    private fun onGlide(gesture: OdictoKeyboardView.GlideGesture) {
+        val connection = connectionProvider() ?: return
+        if (!glideAllowed() || editorSession.connection !== connection) return
+        val decoder = GlideDecoder.loaded()
+        if (decoder == null) {
+            GlideDecoder.preload(context)
+            notice("Glide typing is getting ready. Try again in a moment.")
+            return
+        }
+        val decoded = decoder.decodeDetailed(gesture.points, layout = gesture.layout, limit = GLIDE_CHOICES,
+            hinglishBoost = VoicePreferences.state.value.hinglishOutput, customWords = personal().words)
+        val words = decoded.words
+        if (words.isEmpty()) return
+        val anchor = gesture.anchor
+        val held = heldLetter?.takeIf { anchor != null && it.spec === anchor && it.connection === connection &&
+            it.generation == editGeneration && selectionStart == it.end && selectionEnd == it.end && !editorSession.ambiguous }
+        if (gesture.anchorTyped && held == null) {
+            notice("Couldn't confirm the swipe. Check the text.")
+            return
+        }
+        service.cancelFieldPolish()
+        service.cancelEditorUndo()
+        service.pasteSuggestion.spend()
+        clearSpelling(updateView = false)
+        keepOriginal = null
+        correctionUndo = null
+        finishDeleteBurst()
+        val epoch = editorSession.epoch
+        val assist = EditorPolicy.typingAssistPermits(editorInfo)
+        val title: Boolean
+        val start: Int
+        val inserted: String
+        if (held != null) {
+            // The letter typed at touch-down already carries the capital the keyboard decided on.
+            val before = readBeforeCursor(connection, held.text.length + 1)
+            if (before == null || !before.endsWith(held.text)) {
+                notice("Couldn't confirm the swipe. Check the text.")
+                return
+            }
+            title = held.text.first().isUpperCase()
+            val spaced = needsGlideSpace(before.dropLast(held.text.length).lastOrNull())
+            inserted = (if (spaced) " " else "") + glideCase(words[0], title, gesture.capsLock)
+            start = held.end - held.text.length
+            if (replaceBeforeCursor(connection, held.text, inserted, epoch) != GlideEdit.APPLIED) return
+        } else {
+            if (editorSession.ambiguous) {
+                // As for a typed key: an uncertain cursor means the cached text cannot be trusted.
+                editorTail.clear()
+                selectionStart = -1
+                selectionEnd = -1
+            }
+            val previous = editorTail.textBefore(CAPS_CONTEXT) { readBefore(connection, TAIL) }
+            if (connectionProvider() !== connection || editorSession.epoch != epoch) return
+            title = anchor?.output?.firstOrNull()?.isUpperCase() == true ||
+                assist && capsField && !editorSession.ambiguous && (sentenceCap ?: TypingAssist.shouldAutoCap(previous))
+            val spaced = needsGlideSpace(previous.lastOrNull())
+            inserted = (if (spaced) " " else "") + glideCase(words[0], title, gesture.capsLock)
+            start = selectionStart
+            write(connection, inserted, epoch = epoch)
+            if (start < 0 || selectionStart != start + inserted.length) {
+                refreshSpelling()
+                return
+            }
+        }
+        invalidateHeldLetter()
+        // The shift that capitalised the word is spent, as a tapped letter spends it. Caps lock stays.
+        if (!gesture.capsLock) keyboard.setShifted(false)
+        sentenceCap = false
+        lastWasSpace = false
+        lastGlide = GlideCommit(connection, editorSession.epoch, editGeneration, start, inserted, inserted.startsWith(" "),
+            words, words[0], title, gesture.capsLock, decoded.literal)
+        feedback()
+        refreshSpelling()
+    }
+
+    /** The other words of the last glide, best first, while that word is still before the cursor; else empty. */
+    internal fun glideChoices(): List<String> = currentGlide()?.words.orEmpty()
+
+    /**
+     * Replaces the last glided word with [word], one of [glideChoices], keeping its capital and its
+     * automatic space. Revalidates the editor, the field and the exact text first. Returns true when
+     * [word] is now in the field.
+     */
+    internal fun chooseGlide(word: String): Boolean {
+        val glide = currentGlide() ?: return false
+        if (word !in glide.words) return false
+        if (word == glide.chosen) return true
+        val connection = connectionProvider() ?: return false
+        if (!glideAllowed() || connection !== glide.connection) { lastGlide = null; return false }
+        feedback()
+        val replacement = (if (glide.spaced) " " else "") + glideCase(word, glide.title, glide.capsLock)
+        if (replaceBeforeCursor(connection, glide.text, replacement, glide.epoch) != GlideEdit.APPLIED) {
+            lastGlide = null
+            refreshSpelling()
+            return false
+        }
+        lastGlide = glide.copy(epoch = editorSession.epoch, generation = editGeneration, text = replacement, chosen = word)
+        refreshSpelling()
+        return true
+    }
+
+    /** The last glide while nothing has happened since: same field, same cursor, no key, no cursor move. */
+    private fun currentGlide(): GlideCommit? = lastGlide?.takeIf {
+        it.generation == editGeneration && it.epoch == editorSession.epoch && !editorSession.ambiguous &&
+            connectionProvider() === it.connection && editorSession.connection === it.connection &&
+            selectionStart == it.start + it.text.length && selectionEnd == selectionStart
+    }
+
+    /** One Backspace after a glide: removes the word and its automatic space, after a fresh read shows them. */
+    private fun deleteGlided(connection: InputConnection, glide: GlideCommit): Boolean {
+        if (!EditorPolicy.glidePermits(service.currentInputEditorInfo ?: editorInfo) || !gestureAllowed()) return false
+        return replaceBeforeCursor(connection, glide.text, "", glide.epoch) != GlideEdit.SKIPPED
+    }
+
+    private enum class GlideEdit { SKIPPED, APPLIED, UNVERIFIED }
+
+    /**
+     * Replaces [expected], proved by a fresh read to sit just before a collapsed cursor, with
+     * [replacement] (empty deletes). SKIPPED: nothing was sent. UNVERIFIED: the editor refused part of
+     * the edit, so what it holds is unknown; the user is told and nothing is retried.
+     */
+    private fun replaceBeforeCursor(connection: InputConnection, expected: String, replacement: String, epoch: Long): GlideEdit {
+        if (expected.isEmpty() || connectionProvider() !== connection || editorSession.connection !== connection ||
+            editorSession.epoch != epoch) return GlideEdit.SKIPPED
+        val before = readBeforeCursor(connection, expected.length) ?: return GlideEdit.SKIPPED
+        if (!before.endsWith(expected) || connectionProvider() !== connection || editorSession.epoch != epoch) return GlideEdit.SKIPPED
+        invalidateHeldLetter()
+        val at = selectionStart - expected.length
+        var began = false
+        val accepted = try {
+            began = connection.beginBatchEdit()
+            connection.deleteSurroundingText(expected.length, 0) && (replacement.isEmpty() || connection.commitText(replacement, 1))
+        } catch (_: Exception) { false }
+        finally { if (began) runCatching { connection.endBatchEdit() } }
+        if (!accepted || connectionProvider() !== connection || editorSession.epoch != epoch) {
+            editorTail.clear()
+            editorSession.ambiguous = true
+            selectionStart = -1
+            selectionEnd = -1
+            lastGlide = null
+            notice("Couldn't confirm the swiped word. Check the text.")
+            return GlideEdit.UNVERIFIED
+        }
+        editorTail.afterDelete(selectionStart, expected.length)
+        if (replacement.isNotEmpty()) editorTail.afterInsert(at, replacement)
+        val cursor = at + replacement.length
+        selectionStart = cursor
+        selectionEnd = cursor
+        editorSession.submitted(EditorSessionState.Snapshot(cursor, cursor, editorTail.knownSuffix(), editorTail.complete),
+            if (replacement.isEmpty()) expected.length else 0, replacement.isEmpty(), SystemClock.uptimeMillis())
+        sentenceCap = if (replacement.isEmpty()) null else false
+        lastWasSpace = false
+        return GlideEdit.APPLIED
+    }
+
+    /**
+     * A fresh read of up to [length] characters before the cursor, only while the tracked cursor is
+     * collapsed and the editor agrees on that (by position when it reports one). Null otherwise.
+     */
+    private fun readBeforeCursor(connection: InputConnection, length: Int): String? {
+        if (selectionStart < 0 || selectionStart != selectionEnd) return null
+        val epoch = editorSession.epoch
+        val value = runCatching {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val read = connection.getSurroundingText(length, 0, 0) ?: return null
+                if (read.selectionStart != read.selectionEnd || read.selectionStart !in 0..read.text.length) return null
+                if (read.offset >= 0 && read.offset + read.selectionStart != selectionStart) return null
+                read.text.subSequence(0, read.selectionStart).toString()
+            } else {
+                if (!connection.getSelectedText(0).isNullOrEmpty()) return null
+                connection.getTextBeforeCursor(length, 0)?.toString()
+            }
+        }.getOrNull() ?: return null
+        return value.takeIf { connectionProvider() === connection && editorSession.epoch == epoch }
+    }
+
+    /** Word spacing: a glided word after a letter, digit or mark gets a space; after a space, line break or opening mark it does not. */
+    private fun needsGlideSpace(previous: Char?): Boolean =
+        previous != null && !previous.isWhitespace() && previous !in GLIDE_NO_SPACE_AFTER
+
+    private fun glideCase(word: String, title: Boolean, capsLock: Boolean): String = when {
+        capsLock -> word.uppercase(java.util.Locale.ROOT)
+        title -> word.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+        else -> word
     }
 
     private fun gestureAllowed(): Boolean =
@@ -940,35 +1340,76 @@ class KeyboardController(
         heldLetter = null
     }
 
-    private fun uppercaseChoice(spec: OdictoKeyboardView.KeySpec): (() -> Boolean)? {
+    /** If replacement can't be verified, choose the character before sending anything to the host. */
+    private fun deferredLetter(): ((OdictoKeyboardView.KeySpec) -> Unit)? {
+        if (EditorPolicy.typingAssistPermits(editorInfo) && !editorSession.ambiguous &&
+            selectionStart >= 0 && selectionEnd >= 0) return null
+        val connection = connectionProvider()
+        val epoch = editorSession.epoch
+        val generation = editGeneration
+        return { spec ->
+            if (editGeneration == generation && editorSession.epoch == epoch && connectionProvider() === connection) {
+                onKey(spec)
+            }
+        }
+    }
+
+    /** Replaces an immediate letter only when the original editor and committed range still match. */
+    private fun holdChoice(spec: OdictoKeyboardView.KeySpec): ((String) -> Boolean)? {
         val letter = heldLetter?.takeIf { it.spec === spec } ?: return null
-        if (!EditorPolicy.typingAssistPermits(editorInfo) || letter.text.length != 1 || !letter.text[0].isLowerCase()) return null
-        return accept@{
-            if (heldLetter !== letter || editGeneration != letter.generation || connectionProvider() !== letter.connection ||
-                selectionStart != letter.end || selectionEnd != letter.end || !gestureAllowed()) return@accept false
-                val current = runCatching {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val read = letter.connection.getSurroundingText(1, 0, 0) ?: return@runCatching false
-                    read.offset >= 0 && read.offset + read.selectionStart == letter.end && read.selectionStart == read.selectionEnd &&
-                        read.text.take(read.selectionStart).endsWith(letter.text)
-                } else {
-                    val read = letter.connection.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 2 }, 0)
-                    read != null && read.startOffset + read.selectionStart == letter.end && read.selectionStart == read.selectionEnd &&
-                        letter.connection.getTextBeforeCursor(1, 0)?.toString() == letter.text
-                }
-            }.getOrDefault(false)
-            if (!current) return@accept false
-            invalidateHeldLetter()
-            val connection = letter.connection
-            val batched = connection.beginBatchEdit()
+        val connection = letter.connection
+        val epoch = editorSession.epoch
+        val end = letter.end
+        fun current() = heldLetter === letter && editGeneration == letter.generation && editorSession.epoch == epoch &&
+            !editorSession.ambiguous && connectionProvider() === connection && editorSession.connection === connection &&
+            gestureAllowed() && EditorPolicy.typingAssistPermits(service.currentInputEditorInfo ?: editorInfo)
+        if (!current()) return null
+        return accept@{ choice ->
+            if (choice == letter.text) return@accept true
+            if (!current() || selectionStart != end || selectionEnd != end || !matchesHeldRange(letter)) return@accept false
+            if (!current()) return@accept false
+
+            var batched = false
+            var selected = false
             val accepted = try {
-                connection.setSelection(letter.end - 1, letter.end) && connection.commitText(letter.text.uppercase(), 1)
+                batched = connection.beginBatchEdit()
+                if (current()) selected = connection.setSelection(end - letter.text.length, end)
+                selected && current() && connection.commitText(choice, 1)
             } catch (_: Exception) { false }
-            finally { if (batched) connection.endBatchEdit() }
-            if (accepted) onExternalEdit(letter.end, letter.end)
+            finally { if (batched) runCatching { connection.endBatchEdit() } }
+            if (current()) {
+                if (accepted) onExternalEdit(end, end)
+                else if (selected) {
+                    // A failed commit may have left the original letter selected. Restore the cursor
+                    // only when a fresh read still shows exactly that range.
+                    if (matchesHeldRange(letter, selected = true) && current()) {
+                        runCatching { connection.setSelection(end, end) }
+                    }
+                    if (current()) onExternalEdit(-1, -1)
+                }
+            }
             accepted
         }
     }
+
+    private fun matchesHeldRange(letter: HeldLetter, selected: Boolean = false): Boolean = runCatching {
+        val connection = letter.connection
+        val length = letter.text.length
+        val start = if (selected) letter.end - length else letter.end
+        if (Build.VERSION.SDK_INT >= 31) {
+            val read = connection.getSurroundingText(if (selected) 0 else length, 0, 0) ?: return@runCatching false
+            val from = read.selectionEnd - length
+            read.offset >= 0 && read.offset + read.selectionStart == start &&
+                read.offset + read.selectionEnd == letter.end && from >= 0 && read.selectionEnd <= read.text.length &&
+                read.text.subSequence(from, read.selectionEnd).toString() == letter.text
+        } else {
+            val read = connection.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = length + 1 }, 0)
+                ?: return@runCatching false
+            read.startOffset >= 0 && read.startOffset + read.selectionStart == start &&
+                read.startOffset + read.selectionEnd == letter.end &&
+                (if (selected) connection.getSelectedText(0) else connection.getTextBeforeCursor(length, 0))?.toString() == letter.text
+        }
+    }.getOrDefault(false)
 
     private fun resetCursorWindow() {
         cursorWindow = null
@@ -1016,6 +1457,7 @@ class KeyboardController(
         closePanels()
         buildEmojiPanel()
         showPanel(emojiPanel)
+        markDock(functionRow.findViewById(R.id.function_emoji))
     }
 
     private fun toggleClipboard() {
@@ -1027,6 +1469,7 @@ class KeyboardController(
         // a floating notice instead put the message somewhere the user could not connect to this button.
         buildClipboardPanel()
         showPanel(clipboardPanel)
+        markDock(functionRow.findViewById(R.id.function_clipboard))
     }
 
     /**
@@ -1038,14 +1481,17 @@ class KeyboardController(
      */
     private fun showPanel(panel: View) {
         clearSpelling()
-        val slot = root.findViewById<View>(R.id.ime_content)
+        val slot = contentSlot
         val height = keyboard.height.coerceAtLeast(keyboard.measuredHeight)
         // A match_parent panel inside a wrap_content slot measures as nothing, so the clipboard
         // and emoji views were in the tree and still invisible. Pin the slot to the key grid.
         if (height > 0 && slot.layoutParams != null) {
             slot.layoutParams = slot.layoutParams.apply { this.height = height }
         }
+        keyboard.cancelTouch()
         keyboard.visibility = View.INVISIBLE
+        syncAutoShift()
+        syncGlide()
         panel.animate().cancel()
         panel.visibility = View.VISIBLE
         // transitions.dev panel reveal: it rises a few dp as it fades in on the smooth-out curve. Size never animates,
@@ -1062,21 +1508,24 @@ class KeyboardController(
     }
 
     private fun closePanels() {
-        val slot = root.findViewById<View>(R.id.ime_content)
-        if (slot.layoutParams != null) {
-            slot.layoutParams = slot.layoutParams.apply {
-                height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-            }
+        // Every field focus comes through here, mostly with nothing open: only a real change may ask
+        // the keyboard window for a new layout.
+        val slot = contentSlot
+        val params = slot.layoutParams
+        if (params != null && params.height != android.view.ViewGroup.LayoutParams.WRAP_CONTENT) {
+            params.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            slot.layoutParams = params
         }
         keyboard.visibility = View.VISIBLE
         // Closing is immediate. Stop any fade still running so the next open starts clean.
         PressSurface.rest(emojiPanel)
         emojiPanel.visibility = View.GONE
-        emojiPanel.removeAllViews()
+        if (emojiPanel.childCount > 0) emojiPanel.removeAllViews()
         PressSurface.rest(clipboardPanel)
         clipboardPanel.visibility = View.GONE
-        clipboardPanel.removeAllViews()
+        if (clipboardPanel.childCount > 0) clipboardPanel.removeAllViews()
         clipboard.close()
+        markDock(null)
         refreshSpelling()
     }
 
@@ -1305,11 +1754,17 @@ class KeyboardController(
 
     private companion object {
         const val GRID_COLUMNS = 8
+        const val DOCK_TINT_MS = 200L
         const val SURROUNDING = 2048
         const val MAX_DOCUMENT = 100_000
         const val TAIL = 96
+        const val CAPS_CONTEXT = 16
+        const val CAPS_PROBE_MS = 120L
         const val NOTICE_MS = 2500L
         const val DIMMED_ALPHA = 0.35f
         const val PAGE_RECENT = "Recent"
+        const val GLIDE_CHOICES = 3
+        /** Opening brackets, quotes, slash and hyphen: a glided word sticks to them. */
+        const val GLIDE_NO_SPACE_AFTER = "([{\"'/-\u201C\u2018"
     }
 }

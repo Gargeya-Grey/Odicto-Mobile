@@ -41,18 +41,22 @@ class OdictoPaletteTest {
     }
 
     @Test fun eachThemeAnswersWithItsOwnColoursWhateverThePhoneSays() {
-        assertEquals(0xFF17191C.toInt(), color(true, R.color.odicto_keyboard_background))
-        assertEquals(0xFFE6EAE5.toInt(), color(false, R.color.odicto_keyboard_background))
-        assertEquals(0xFF8EDCBB.toInt(), color(true, R.color.odicto_accent))
-        assertEquals(0xFF1F6B54.toInt(), color(false, R.color.odicto_accent))
+        // Botanical Obsidian (dark) and Warm Botanical Alabaster (light).
+        assertEquals(0xFF0E1412.toInt(), color(true, R.color.odicto_keyboard_background))
+        assertEquals(0xFFE8EEE9.toInt(), color(false, R.color.odicto_keyboard_background))
+        assertEquals(0xFF3DDC9F.toInt(), color(true, R.color.odicto_accent))
+        assertEquals(0xFF0B7A55.toInt(), color(false, R.color.odicto_accent))
         assertEquals(0xFFFFFFFF.toInt(), color(false, R.color.odicto_key_normal))
-        assertEquals(0xFF303438.toInt(), color(true, R.color.odicto_key_normal))
+        assertEquals(0xFF1D2824.toInt(), color(true, R.color.odicto_key_normal))
+        assertEquals(0xFF1E5B49.toInt(), color(true, R.color.odicto_key_accent))
+        assertEquals(0xFF0E1412.toInt(), color(true, R.color.odicto_canvas))
+        assertEquals(0xFFF6F7F4.toInt(), color(false, R.color.odicto_canvas))
     }
 
     @Config(qualifiers = "night")
     @Test fun aNightPhoneCanStillShowTheLightTheme() {
-        assertEquals(0xFFE6EAE5.toInt(), color(false, R.color.odicto_keyboard_background))
-        assertEquals(0xFF17191C.toInt(), color(true, R.color.odicto_keyboard_background))
+        assertEquals(0xFFE8EEE9.toInt(), color(false, R.color.odicto_keyboard_background))
+        assertEquals(0xFF0E1412.toInt(), color(true, R.color.odicto_keyboard_background))
     }
 
     @Test fun theJadeActionFillIsTheSameInBothThemes() {
@@ -64,6 +68,8 @@ class OdictoPaletteTest {
             check(night, "key label on a key", R.color.odicto_key_label, R.color.odicto_key_normal, 7.0)
             check(night, "key label on a function key", R.color.odicto_key_label, R.color.odicto_key_function, 4.5)
             check(night, "key label on a pressed key", R.color.odicto_key_label, R.color.odicto_key_pressed, 4.5)
+            check(night, "hold symbol hint on a key", R.color.odicto_text_muted, R.color.odicto_key_normal, 4.5)
+            check(night, "hold choice on the popup", R.color.odicto_key_label, R.color.odicto_popup_fill, 4.5)
             check(night, "text on the keyboard", R.color.odicto_text_strong, R.color.odicto_keyboard_background, 7.0)
             check(night, "muted text on the keyboard", R.color.odicto_text_muted, R.color.odicto_keyboard_background, 4.5)
             check(night, "accent text on the keyboard", R.color.odicto_accent, R.color.odicto_keyboard_background, 4.5)
@@ -78,6 +84,12 @@ class OdictoPaletteTest {
             check(night, "toolbar icon on the keyboard", R.color.odicto_toolbar_icon, R.color.odicto_keyboard_background, 4.5)
             check(night, "label on the paste chip", R.color.odicto_text_muted, R.color.odicto_paste_fill, 4.5)
             check(night, "accent on the paste chip", R.color.odicto_accent, R.color.odicto_paste_fill, 4.5)
+            check(night, "hold symbol hint ink on a key", R.color.odicto_key_hint, R.color.odicto_key_normal, 4.5)
+            check(night, "toolbar icon on the utility dock", R.color.odicto_toolbar_icon, R.color.odicto_dock_surface, 4.5)
+            check(night, "active panel icon on the dock highlight", R.color.odicto_accent, R.color.odicto_dock_active_fill, 3.0)
+            check(night, "accent on the status pill", R.color.odicto_accent, R.color.odicto_status_pill_fill, 4.5)
+            check(night, "status text on the status pill", R.color.odicto_text_muted, R.color.odicto_status_pill_fill, 4.5)
+            check(night, "mode label on the mode channel", R.color.odicto_text_muted, R.color.odicto_toolbar_track, 4.5)
         }
     }
 

@@ -7,13 +7,16 @@ import {
   CircleAlert as CircleAlertIcon,
   Copy as CopyIcon,
   History as HistoryIcon,
+  House as HouseIcon,
   Info as InfoIcon,
   Lock as LockIcon,
   Mic as MicIcon,
   Moon as MoonIcon,
+  Search as SearchIcon,
   Settings as SettingsIcon,
   Settings2 as Settings2Icon,
   Sun as SunIcon,
+  X as XIcon,
 } from 'lucide-react';
 
 /** One line weight for every icon in the Android screens. */
@@ -33,10 +36,13 @@ export const ChevronRight = thin(ChevronRightIcon);
 export const CircleAlert = thin(CircleAlertIcon);
 export const Copy = thin(CopyIcon);
 export const History = thin(HistoryIcon);
+export const Home = thin(HouseIcon);
 export const Info = thin(InfoIcon);
 export const Lock = thin(LockIcon);
 export const Mic = thin(MicIcon);
 export const Moon = thin(MoonIcon);
+export const Search = thin(SearchIcon);
 export const Settings = thin(SettingsIcon);
 export const Settings2 = thin(Settings2Icon);
 export const Sun = thin(SunIcon);
+export const X = thin(XIcon);

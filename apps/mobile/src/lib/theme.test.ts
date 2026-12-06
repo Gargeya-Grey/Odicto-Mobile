@@ -70,8 +70,8 @@ describe('parseAppearance', () => {
 describe('THEME_COLORS', () => {
   it('has one hex colour per theme', () => {
     expect(Object.keys(THEME_COLORS).sort()).toEqual(['dark', 'light']);
-    expect(THEME_COLORS.dark).toBe('#17191c');
-    expect(THEME_COLORS.light).toBe('#f3f6f2');
+    expect(THEME_COLORS.dark).toBe('#0e1412');
+    expect(THEME_COLORS.light).toBe('#f6f7f4');
   });
 });
 

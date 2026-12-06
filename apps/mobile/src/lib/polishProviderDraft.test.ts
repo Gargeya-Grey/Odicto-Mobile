@@ -9,7 +9,7 @@ describe('text polish provider drafts', () => {
       'vendor/my-saved-model',
       'gemini',
     );
-    expect(gemini.model).toBe('gemini-3.5-flash-lite');
+    expect(gemini.model).toBe('gemini-3.8-flash');
 
     const openrouter = switchPolishProvider(
       gemini.remembered,
@@ -36,7 +36,7 @@ describe('text polish provider drafts', () => {
       'gemini-saved',
       'openrouter',
     );
-    expect(result.model).toBe('poolside/laguna-xs-2.1');
+    expect(result.model).toBe('google/gemma-4-26b-a4b-it:free');
   });
 
   it('restores the saved model when returning to Settings with a different provider still drafted', () => {

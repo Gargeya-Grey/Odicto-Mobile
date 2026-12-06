@@ -158,18 +158,20 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
         val s = block
         val z = zigzag
         var max = 0
-        for (i in order until n) {
-            // |r| <= 16 * 32768, so Int arithmetic cannot overflow.
-            val r = when (order) {
-                0 -> s[i]
-                1 -> s[i] - s[i - 1]
-                2 -> s[i] - 2 * s[i - 1] + s[i - 2]
-                3 -> s[i] - 3 * s[i - 1] + 3 * s[i - 2] - s[i - 3]
-                else -> s[i] - 4 * s[i - 1] + 6 * s[i - 2] - 4 * s[i - 3] + s[i - 4]
+        // One loop per order, so the hot loop carries no per-sample branch on the order (this runs five times per block).
+        // |r| <= 16 * 32768, so Int arithmetic cannot overflow.
+        when (order) {
+            0 -> for (i in 0 until n) { val r = s[i]; val u = (r shl 1) xor (r shr 31); z[i] = u; if (u > max) max = u }
+            1 -> for (i in 1 until n) { val r = s[i] - s[i - 1]; val u = (r shl 1) xor (r shr 31); z[i] = u; if (u > max) max = u }
+            2 -> for (i in 2 until n) {
+                val r = s[i] - 2 * s[i - 1] + s[i - 2]; val u = (r shl 1) xor (r shr 31); z[i] = u; if (u > max) max = u
             }
-            val u = (r shl 1) xor (r shr 31)
-            z[i] = u
-            if (u > max) max = u
+            3 -> for (i in 3 until n) {
+                val r = s[i] - 3 * s[i - 1] + 3 * s[i - 2] - s[i - 3]; val u = (r shl 1) xor (r shr 31); z[i] = u; if (u > max) max = u
+            }
+            else -> for (i in order until n) {
+                val r = s[i] - 4 * s[i - 1] + 6 * s[i - 2] - 4 * s[i - 3] + s[i - 4]; val u = (r shl 1) xor (r shr 31); z[i] = u; if (u > max) max = u
+            }
         }
         return max
     }

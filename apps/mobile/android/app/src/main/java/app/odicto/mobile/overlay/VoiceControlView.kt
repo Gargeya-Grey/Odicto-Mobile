@@ -10,6 +10,7 @@ import android.widget.*
 import app.odicto.mobile.MainActivity
 import app.odicto.mobile.dictation.*
 import app.odicto.mobile.ime.Haptics
+import app.odicto.mobile.ime.OdictoKeyboardView
 import app.odicto.mobile.ime.PressSurface
 import androidx.core.graphics.ColorUtils
 import app.odicto.mobile.R
@@ -23,7 +24,6 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     // From this view's own context, which is built for the day or night palette; a theme change rebuilds the view.
     private val cardFill = context.getColor(R.color.odicto_panel_card)
     private val cardStroke = context.getColor(R.color.odicto_card_stroke)
-    private val raisedFill = context.getColor(R.color.odicto_surface_raised)
     private val jadeFill = context.getColor(R.color.odicto_key_accent)
     private val accentInk = context.getColor(R.color.odicto_accent)
     private val strongInk = context.getColor(R.color.odicto_text_strong)
@@ -95,7 +95,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     // clip. The keyboard header's status line has no such limit and keeps the full scale.
     private val cardScale = resources.configuration.fontScale.coerceIn(1f, 1.3f)
     private fun cardText(sp: Float) = sp * density * cardScale
-    private val status = TextView(context).apply { setTextColor(accentInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(12f)); typeface = Typeface.create("sans-serif-medium", 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+    private val status = TextView(context).apply { setTextColor(accentInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(12f)); typeface = if (keyboard) OdictoKeyboardView.typefaceFor(context) else MEDIUM; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     private val preview = TextView(context).apply { setTextColor(strongInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(15f)); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(5), 0, 0) }
     private val mic = Icon(context, "mic", "Hold to speak. Double tap for options.")
     private var micDetached = false
@@ -126,7 +126,16 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private val pill = PillView(context, cardFill, cardStroke, dp(1).toFloat())
     private var pillReveal: ValueAnimator? = null
     /** Keyboard header only: the jade chip behind the active mode. It glides to a new mode instead of jumping. */
-    private val indicator = View(context).apply { background = round(jadeFill, 13f); visibility = GONE }
+    private val indicator = View(context).apply {
+        background = android.graphics.drawable.GradientDrawable().apply { setColor(jadeFill); cornerRadius = dp(14).toFloat() }
+        visibility = GONE
+    }
+    /** Keyboard header only: the recessed channel the mode chip slides in, a full pill with a 1px hairline. */
+    private val modeTrack = android.graphics.drawable.GradientDrawable().apply {
+        setColor(context.getColor(R.color.odicto_toolbar_track))
+        cornerRadius = dp(17).toFloat()
+        setStroke(1, context.getColor(R.color.odicto_hairline))
+    }
     private var indicatorIndex = -1
     private val beginHold = Runnable {
         if (moving || ui.busy) return@Runnable
@@ -583,11 +592,11 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         val mode = if (value.busy) value.mode else VoicePreferences.state.value.mode
         val modes = if (keyboardCovered) View.GONE else View.VISIBLE
         pill.visibility = modes
-        pill.background = round(raisedFill, 16f)
-        place(pill, cell + 2, 8, cell * 3 - 4, 32)
+        pill.background = modeTrack
+        place(pill, cell + 2, 7, cell * 3 - 4, 34)
         val modeIndex = listOf("raw", "ai", "live").indexOf(mode)
         indicator.visibility = if (modes == View.VISIBLE && modeIndex >= 0) View.VISIBLE else View.GONE
-        place(indicator, cell + 3, 11, cell - 6, 26)
+        place(indicator, cell + 4, 10, cell - 8, 28)
         indicator.alpha = if (value.busy) 0.45f else 1f
         val slideTo = dp(cell) * modeIndex.coerceAtLeast(0).toFloat()
         indicator.animate().cancel()
@@ -806,7 +815,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                     // The jade chip behind the active mode is the sliding indicator; only the label changes here.
                     paint.color = if (highlighted) palette.onAccent else palette.muted
                     paint.textSize = 13f * resources.displayMetrics.scaledDensity.coerceAtMost(density * 1.15f)
-                    paint.typeface = MEDIUM
+                    paint.typeface = OdictoKeyboardView.typefaceFor(context)
                     paint.textAlign = Paint.Align.CENTER
                     val label = when (kind) { "raw" -> "Raw"; "ai" -> "AI"; else -> "Live" }
                     c.drawText(label, cx, cy - (paint.descent() + paint.ascent()) / 2f, paint)
@@ -951,9 +960,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             val danger = context.getColor(R.color.odicto_danger)
             val onDanger = context.getColor(R.color.odicto_on_danger)
         }
-        private companion object {
-            /** Created once: onDraw runs every frame of the recording meter. */
-            val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
+    }
+
+    private companion object {
+        /** Preserves the floating overlay's resting typeface without allocating inside onDraw. */
+        val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 }

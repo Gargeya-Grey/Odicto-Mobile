@@ -15,11 +15,22 @@ class CaptureTailTest {
     }
 
     @Test fun captureStopsAtTheFrameOfTheStopRequestPlusTheTail() {
-        // Frame 16,000 was captured at 1.000 s; the stop request comes at 1.250 s; the tail is 150 ms (2,400 frames).
-        assertEquals(16_000L + 4_000 + 2_400, CaptureTail.stopFrame(16_000, 1_000_000_000, 1_250_000_000))
+        assertEquals(120L, CaptureTail.TAIL_MS)
+        // Frame 16,000 was captured at 1.000 s; the stop request comes at 1.250 s; the tail is 120 ms (1,920 frames).
+        assertEquals(16_000L + 4_000 + 1_920, CaptureTail.stopFrame(16_000, 1_000_000_000, 1_250_000_000))
         // A timestamp taken just after the request counts back to it.
-        assertEquals(16_000L - 1_600 + 2_400, CaptureTail.stopFrame(16_000, 1_100_000_000, 1_000_000_000))
-        assertEquals("no timestamp: the frames read plus 100 ms of capture delay and the tail", 12_000L, CaptureTail.fallbackStopFrame(8_000))
+        assertEquals(16_000L - 1_600 + 1_920, CaptureTail.stopFrame(16_000, 1_100_000_000, 1_000_000_000))
+        assertEquals("no timestamp: the frames read plus 100 ms of capture delay and the tail", 11_520L, CaptureTail.fallbackStopFrame(8_000))
+    }
+
+    @Test fun shortReadsKeepSixteenSecondsOfBacklog() {
+        assertEquals(1_280, CaptureTail.frameBytes("raw"))
+        assertEquals(1_280, CaptureTail.frameBytes("ai"))
+        assertEquals(640, CaptureTail.frameBytes("live"))
+        for (mode in listOf("raw", "ai", "live")) {
+            val frames = CaptureTail.backlogFrames(CaptureTail.frameBytes(mode))
+            assertEquals("$mode: about sixteen seconds of audio", 16_000L, frames * CaptureTail.frameBytes(mode) / 32L)
+        }
     }
 
     @Test fun afterTheStopRequestOnlyTheRemainingTailIsRead() {
@@ -33,6 +44,14 @@ class CaptureTailTest {
         assertFalse(CaptureTail.done(10_000, 10_300, 100))
         assertTrue(CaptureTail.done(10_300, 10_300, 100))
         assertTrue("a microphone that stops delivering cannot hold the result back", CaptureTail.done(10_000, 10_300, CaptureTail.MAX_WAIT_MS))
+    }
+
+    @Test fun onlyDigitalSilenceInRawOrAiFailsLocally() {
+        assertTrue(CaptureTail.digitalSilence("raw", 0))
+        assertTrue(CaptureTail.digitalSilence("ai", CaptureTail.SILENCE_PEAK - 1))
+        assertFalse("quiet speech still uploads", CaptureTail.digitalSilence("raw", CaptureTail.SILENCE_PEAK))
+        assertFalse(CaptureTail.digitalSilence("ai", 3_000))
+        assertFalse("Live keeps its own end-of-speech handling", CaptureTail.digitalSilence("live", 0))
     }
 
     @Test fun levelUpdatesNeverQueueBehindABusyMainThreadAndTheNewestWins() {

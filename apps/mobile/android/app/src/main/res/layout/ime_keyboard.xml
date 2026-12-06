@@ -84,18 +84,22 @@
                         android:contentDescription="Spelling suggestions"
                         android:visibility="gone" />
 
+                    <!-- A status pill that hugs its text: OdictoImeService gives it the pill background and the brand face. -->
                     <TextView
                         android:id="@+id/ime_polish_status"
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="match_parent"
+                        android:layout_gravity="center_vertical|start"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="4dp"
                         android:gravity="center_vertical|start"
                         android:lines="1"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:clickable="false"
                         android:focusable="false"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
                         android:textColor="@color/odicto_accent"
                         android:textSize="13sp"
                         android:visibility="invisible" />

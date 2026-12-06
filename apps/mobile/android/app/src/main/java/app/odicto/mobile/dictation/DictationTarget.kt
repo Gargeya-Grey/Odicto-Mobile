@@ -14,6 +14,7 @@ interface DictationTarget {
     fun refresh() = Unit
     fun beginLive(): Boolean = false
     fun writeLive(text: String, finish: Boolean): Boolean = false
+    suspend fun awaitLiveReady(): Boolean = true
     fun endLive() {}
     companion object {
         const val IME = "ime"

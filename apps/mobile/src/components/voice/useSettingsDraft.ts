@@ -65,7 +65,8 @@ export function useSettingsDraft(
   const setPolishProvider = useCallback(
     (next: PolishProvider) => {
       const current = value('polishProvider') ?? 'openrouter';
-      const currentModel = value('polishModel') ?? 'poolside/laguna-xs-2.1';
+      const currentModel =
+        value('polishModel') ?? 'google/gemma-4-26b-a4b-it:free';
       const result = switchPolishProvider(
         polishModels.current,
         current,

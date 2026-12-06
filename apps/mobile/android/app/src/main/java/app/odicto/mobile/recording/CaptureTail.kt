@@ -7,10 +7,23 @@ package app.odicto.mobile.recording
  */
 internal object CaptureTail {
     const val RATE = 16_000
-    const val TAIL_MS = 150L
+    /** Enough to keep a word ending that trails the finger, short enough that release feels immediate. */
+    const val TAIL_MS = 120L
     const val MAX_WAIT_MS = 600L
     /** Assumed capture delay when Android gives no timestamp (Android 6, or the call fails). */
     private const val FALLBACK_LATENCY_MS = 100L
+
+    /**
+     * Bytes per microphone read. Short reads cut the wait for the last frame after release; Live sends each read as
+     * it arrives, so it reads 20 ms at a time, and Raw and AI (compressed in memory) read 40 ms.
+     */
+    fun frameBytes(mode: String) = if (mode == "live") 640 else 1_280
+
+    /** Frames the pre-connect backlog keeps: [BACKLOG_BYTES] of audio whatever the read size. */
+    fun backlogFrames(frameBytes: Int) = (BACKLOG_BYTES / frameBytes).toInt()
+
+    /** Sixteen seconds of 16 kHz 16-bit mono, just past the connect timeout. */
+    const val BACKLOG_BYTES = 16L * RATE * 2
 
     /** One second of audio, and at least four times the platform minimum: a busy main thread cannot overrun it. */
     fun bufferBytes(minBufferBytes: Int) = maxOf(minBufferBytes * 4, RATE * 2)
@@ -27,4 +40,12 @@ internal object CaptureTail {
         if (stopFrame == Long.MAX_VALUE) frameBytes else ((stopFrame - framesRead) * 2).coerceIn(2L, frameBytes.toLong()).toInt()
 
     fun done(framesRead: Long, stopFrame: Long, waitedMs: Long) = framesRead >= stopFrame || waitedMs >= MAX_WAIT_MS
+
+    /**
+     * The loudest sample below which a recording is digital silence (a muted or blocked microphone): about -55 dBFS,
+     * well under quiet speech. Raw and AI then fail on the device instead of uploading silence; Live is left alone.
+     */
+    const val SILENCE_PEAK = 60
+
+    fun digitalSilence(mode: String, maxPeak: Int) = mode != "live" && maxPeak < SILENCE_PEAK
 }

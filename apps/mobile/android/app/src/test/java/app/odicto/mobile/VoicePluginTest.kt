@@ -5,12 +5,14 @@ import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
 import androidx.test.core.app.ApplicationProvider
 import app.odicto.mobile.plugins.VoicePlugin
+import app.odicto.mobile.storage.PersonalDictionary
 import app.odicto.mobile.storage.SecureCredentialStore
 import app.odicto.mobile.storage.VoicePreferences
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -56,6 +58,64 @@ class VoicePluginTest {
         }
         assertEquals("plugin call finished", true, call.finished)
         assertNull(call.error)
+    }
+
+    /** Waits for a call to resolve or reject, without asserting which. */
+    private fun settle(call: Call) {
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (!call.finished && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals("plugin call finished", true, call.finished)
+    }
+
+    @Test fun personalDictionaryBridgeListsNewestFirstAddsRemovesClearsAndRejectsInvalidWords() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val folder = java.io.File(context.noBackupFilesDir, "dictionary")
+        PersonalDictionary.resetForTest()
+        folder.deleteRecursively()
+        try {
+            val plugin = VoicePlugin()
+            fun run(method: (PluginCall) -> Unit, word: String? = null): Call {
+                val call = Call(if (word == null) JSObject() else JSObject().put("word", word))
+                method(call)
+                settle(call)
+                return call
+            }
+            fun words(call: Call): List<String> {
+                assertNull(call.error)
+                val list = call.result!!.getJSONArray("words")
+                return (0 until list.length()).map { list.getString(it) }
+            }
+            assertEquals(emptyList<String>(), words(run(plugin::personalWords)))
+            assertEquals(listOf("Odicto"), words(run(plugin::addPersonalWord, "Odicto")))
+            assertEquals("newest first", listOf("Hinglish", "Odicto"), words(run(plugin::addPersonalWord, "  Hinglish ")))
+            assertEquals("a new casing replaces the old and moves to the front", listOf("odicto", "Hinglish"),
+                words(run(plugin::addPersonalWord, "odicto")))
+
+            for (bad in listOf("two words", "abc1", "x", "", null)) {
+                val call = run(plugin::addPersonalWord, bad)
+                assertNotNull("'$bad' must be refused", call.error)
+                assertNull(call.result)
+            }
+            assertEquals("Enter a single word using letters only (2 to 32)", run(plugin::addPersonalWord, "two words").error)
+            assertEquals("refused words change nothing", listOf("odicto", "Hinglish"), words(run(plugin::personalWords)))
+
+            assertEquals(listOf("odicto"), words(run(plugin::removePersonalWord, "HINGLISH")))
+            assertEquals("removing an unknown word is harmless", listOf("odicto"), words(run(plugin::removePersonalWord, "absent")))
+            assertNotNull(run(plugin::removePersonalWord, " ").error)
+            assertEquals(emptyList<String>(), words(run(plugin::clearPersonalWords)))
+            assertEquals(emptyList<String>(), words(run(plugin::personalWords)))
+
+            PersonalDictionary.awaitIdle()
+            val saved = java.io.File(folder, "words-v1.json")
+            assertEquals("the words live only in the no-backup folder", true, saved.isFile)
+            assertEquals("[]", org.json.JSONObject(saved.readText()).getJSONArray("words").toString())
+        } finally {
+            PersonalDictionary.resetForTest()
+            folder.deleteRecursively()
+        }
     }
 
     @Test fun vocabularyTagsRoundTripClearAndRejectInvalidValues() {
@@ -122,7 +182,11 @@ class VoicePluginTest {
         assertEquals("gemini", status().getString("polishProvider"))
         assertEquals("fixture-gemini", status().getString("polishModel"))
         save(JSObject().put("polishProvider", "openrouter"))
-        assertEquals("poolside/laguna-xs-2.1", status().getString("polishModel"))
+        assertEquals("google/gemma-4-26b-a4b-it:free", status().getString("polishModel"))
+        save(JSObject().put("polishProvider", "gemini"))
+        assertEquals("gemini-3.8-flash", status().getString("polishModel"))
+        save(JSObject().put("provider", "openrouter").put("model", ""))
+        assertEquals("google/gemma-4-26b-a4b-it:free", status().getString("model"))
     }
 
     @Test fun autocorrectRoundTripPreservesOmittedSettingAndIndependentPolishConfiguration() {
@@ -173,6 +237,55 @@ class VoicePluginTest {
         assertEquals(false, disabled.result!!.getBoolean("autocorrectEnabled"))
         assertEquals("fixture/polish-model", disabled.result!!.getString("polishModel"))
         assertEquals("Fixture polish prompt", disabled.result!!.getString("polishSystemPrompt"))
+    }
+
+    @Test fun glidePunctuationAndHinglishRoundTripAndIgnoreOmittedOrNonBooleanValues() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        kotlinx.coroutines.runBlocking {
+            VoicePreferences.save(context, app.odicto.mobile.storage.VoiceSettings(
+                model = "fixture/voice-model",
+                keys = app.odicto.mobile.storage.KeySettings(autocorrectEnabled = true),
+            ))
+        }
+        VoicePreferences.initialize(context)
+        val plugin = VoicePlugin()
+        fun status(): JSObject = Call().also { plugin.status(it); await(it) }.result!!
+        fun save(patch: JSObject) = Call(patch).also { plugin.save(it); await(it) }
+
+        val initial = status()
+        assertEquals(true, initial.getBoolean("glideTypingEnabled"))
+        assertEquals(false, initial.getBoolean("hinglishOutput"))
+        assertFalse("Raw always formats: there is no Smart punctuation setting", initial.has("groqSmartPunctuation"))
+
+        // A stale groqSmartPunctuation from an older web bundle is ignored harmlessly.
+        save(JSObject().put("glideTypingEnabled", false).put("groqSmartPunctuation", false).put("hinglishOutput", true))
+        for (patch in listOf(
+            JSObject().put("keySize", "large"),
+            JSObject().put("glideTypingEnabled", "true").put("hinglishOutput", "false"),
+            JSObject().put("glideTypingEnabled", org.json.JSONObject.NULL)
+                .put("hinglishOutput", org.json.JSONObject.NULL),
+            JSObject().put("autocorrectEnabled", true),
+        )) {
+            save(patch)
+            val current = status()
+            assertEquals(false, current.getBoolean("glideTypingEnabled"))
+            assertFalse(current.has("groqSmartPunctuation"))
+            assertEquals(true, current.getBoolean("hinglishOutput"))
+            assertEquals(true, current.getBoolean("autocorrectEnabled"))
+            assertEquals("fixture/voice-model", current.getString("model"))
+        }
+
+        // Each setting saves on its own without touching the other.
+        save(JSObject().put("hinglishOutput", false))
+        val afterHinglish = status()
+        assertEquals(false, afterHinglish.getBoolean("hinglishOutput"))
+        assertEquals(false, afterHinglish.getBoolean("glideTypingEnabled"))
+        save(JSObject().put("glideTypingEnabled", true))
+        val restored = status()
+        assertEquals(true, restored.getBoolean("glideTypingEnabled"))
+        assertFalse(restored.has("groqSmartPunctuation"))
+        assertEquals(false, restored.getBoolean("hinglishOutput"))
+        assertEquals("large", restored.getString("keySize"))
     }
 
     @Test fun promptModesRoundTripAndAnOmittedOrUnknownModeNeverChangesTheSavedOne() {

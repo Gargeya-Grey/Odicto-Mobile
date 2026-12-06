@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ApplicationProvider
+import app.odicto.mobile.ime.HoldSymbols
 import app.odicto.mobile.ime.OdictoKeyboardView
 import org.junit.Assert.*
 import org.junit.Test
@@ -179,6 +180,22 @@ class KeyboardSplitLayoutTest {
             }
             val expected = inventory(keyboard(false), 400)
             for (landscape in listOf(false, true)) assertEquals(expected, inventory(keyboard(landscape), 1024))
+        }
+    }
+
+    @Test fun theNumberPagePlacesEachHoldSymbolAtItsLetterOnBothHalves() {
+        for (landscape in listOf(false, true)) {
+            val view = keyboard(landscape)
+            layout(view, 1024)
+            val letterColumns = caps(view).mapNotNull { cap ->
+                HoldSymbols.symbolFor(cap.contentDescription.toString())?.let { it to cap.left }
+            }.toMap()
+            assertEquals(26, letterColumns.size)
+            view.showPage(OdictoKeyboardView.Page.NUMBERS)
+            layout(view, 1024)
+            val symbols = caps(view).associateBy { it.contentDescription.toString() }
+            for ((symbol, column) in letterColumns) assertEquals("$symbol column", column, symbols.getValue(symbol).left)
+            assertTrue("slash is still on the 123 page", "/" in symbols)
         }
     }
 }

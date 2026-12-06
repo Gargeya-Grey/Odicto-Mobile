@@ -112,5 +112,12 @@ object DictationCoordinator {
 
     fun stream(session: Long, text: String, operationId: String? = requestId): Boolean = operationId == requestId && live && target() === requestTarget && requestTarget?.identity == requestIdentity && operation == session && activeEditorSession == session && !protectedField.value && liveTarget?.writeLive(text, false) == true
 
+    suspend fun awaitLiveReady(session: Long, operationId: String): Boolean {
+        fun valid() = operationId == requestId && live && target() === requestTarget &&
+            requestTarget?.identity == requestIdentity && operation == session &&
+            activeEditorSession == session && !protectedField.value
+        return valid() && liveTarget?.awaitLiveReady() == true && valid()
+    }
+
     private fun endLive() { if (live) liveTarget?.endLive(); live = false; liveTarget = null }
 }

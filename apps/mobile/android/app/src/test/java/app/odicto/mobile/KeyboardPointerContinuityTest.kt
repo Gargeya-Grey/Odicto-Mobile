@@ -61,7 +61,7 @@ class KeyboardPointerContinuityTest {
                 }
                 val width = (824 * t.context.resources.displayMetrics.density).toInt()
                 resize(width)
-                t.view.setUppercaseChoiceListener { { fail("stale uppercase accepted"); false } }
+                t.view.setHoldChoiceListener { { fail("stale hold choice accepted"); false } }
                 t.view.setDragListener({ _, _ -> fail("stale cursor movement") }, { true })
                 val primary = if (name == "secondary") "q" else name
                 t.send(MotionEvent.ACTION_DOWN, 7 to primary)
@@ -234,12 +234,51 @@ class KeyboardPointerContinuityTest {
         assertEquals(listOf("q", "q"), t.output.map { it.output })
     }
 
-    @Test fun otherThumbDoesNotCancelSpaceOwner() {
+    /** Two thumbs that overlap type in the order they landed: the space is not lost, and not late. */
+    @Test fun otherThumbTypesAfterThePendingSpaceAndNeverCancelsIt() {
+        for (spaceLiftsFirst in listOf(false, true)) {
+            val t = Trial()
+            t.send(MotionEvent.ACTION_DOWN, 7 to "Space")
+            assertTrue("a space waits for its release while it may still become a cursor drag", t.output.isEmpty())
+            t.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 7 to "Space", 12 to "q")
+            assertEquals(listOf(" ", "q"), t.output.map { it.output })
+            if (spaceLiftsFirst) {
+                t.send(MotionEvent.ACTION_POINTER_UP, 7 to "Space", 12 to "q")
+                t.send(MotionEvent.ACTION_UP, 12 to "q")
+            } else {
+                t.send(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 7 to "Space", 12 to "q")
+                t.send(MotionEvent.ACTION_UP, 7 to "Space")
+            }
+            t.advance(500)
+            assertEquals("the space is typed once", listOf(" ", "q"), t.output.map { it.output })
+            assertFalse(t.key("Space").isPressed)
+        }
+    }
+
+    @Test fun otherThumbDuringACursorDragTypesNoSpace() {
         val t = Trial()
+        var moved = 0
+        t.view.setDragListener({ _, _ -> moved++ }, { true })
         t.send(MotionEvent.ACTION_DOWN, 7 to "Space")
+        t.advance(250)
         t.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 7 to "Space", 12 to "q")
         t.send(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 7 to "Space", 12 to "q")
         t.send(MotionEvent.ACTION_UP, 7 to "Space")
-        assertEquals(listOf("q", " "), t.output.map { it.output })
+        assertEquals("an armed cursor drag is not a space", listOf("q"), t.output.map { it.output })
+    }
+
+    @Test fun aSentenceTypedWithOverlappingThumbsKeepsItsOrder() {
+        val t = Trial()
+        // The first and third spaces land as the waiting (primary) contact, the second as the other thumb.
+        val text = "we do it now"
+        val keys = text.map { if (it == ' ') "Space" else it.toString() }
+        // Every key is still down when the next one lands, as in fast two-thumb typing.
+        t.send(MotionEvent.ACTION_DOWN, 1 to keys[0])
+        for (index in 1 until keys.size) {
+            t.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), index to keys[index - 1], index + 1 to keys[index])
+            t.send(MotionEvent.ACTION_POINTER_UP, index to keys[index - 1], index + 1 to keys[index])
+        }
+        t.send(MotionEvent.ACTION_UP, keys.size to keys.last())
+        assertEquals(text, t.output.joinToString("") { it.output })
     }
 }

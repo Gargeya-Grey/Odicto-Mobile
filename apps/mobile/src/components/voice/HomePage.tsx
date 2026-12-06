@@ -18,6 +18,8 @@ import {
   MODE_HINT,
   pauseLine,
 } from '../../lib/homeStatus';
+import { summarizeEngine } from '../../lib/engineSummary';
+import { plural, textStats } from '../../lib/textStats';
 import { summarizeReadiness } from '../../lib/voiceStatus';
 import { AndroidOnboarding } from '../AndroidOnboarding';
 import { Group, Row, SectionLabel, Segmented, Switch } from './controls';
@@ -66,6 +68,7 @@ export function HomePage({
   onTogglePause,
   onRefreshStatus,
   onOpenHistory,
+  onOpenSettings,
   onCopied,
   onCopyFailed,
   appUpdate,
@@ -79,6 +82,7 @@ export function HomePage({
   onTogglePause: () => void;
   onRefreshStatus: () => Promise<void> | void;
   onOpenHistory: () => void;
+  onOpenSettings: () => void;
   onCopied: () => void;
   onCopyFailed: () => void;
   appUpdate: UpdateStatus | null;
@@ -90,6 +94,8 @@ export function HomePage({
   const [recent, setRecent] = useState<HistoryItem[] | null>(null);
   const [recentFailed, setRecentFailed] = useState(false);
   const [checking, setChecking] = useState(false);
+  // The scratchpad lives only in this component's memory: never stored, logged or sent.
+  const [scratch, setScratch] = useState('');
   const loadId = useRef(0);
   const now = useNow();
   const { copiedId, copy } = useCopyFeedback(onCopied, onCopyFailed);
@@ -136,6 +142,9 @@ export function HomePage({
     void Promise.resolve(onRefreshStatus()).finally(() => setChecking(false));
   };
 
+  const engine = summarizeEngine(settings);
+  const stats = textStats(scratch);
+
   return (
     <>
       <UpdateCard
@@ -144,75 +153,93 @@ export function HomePage({
         onDismiss={onDismissUpdate}
       />
 
-      <section className="voice-section" aria-label="Status">
-        <Group>
-          {home ? (
-            <li className="voice-row voice-status" data-tone={home.tone}>
-              <div className="voice-row-main">
-                <span className="voice-dot" aria-hidden="true" />
-                <p className="voice-status-line" role="status">
-                  {home.line}
-                </p>
-                {home.action && (
-                  <button
-                    type="button"
-                    className="voice-link"
-                    onClick={
-                      home.action === 'resume' ? onTogglePause : scrollToSetup
-                    }
-                  >
-                    {home.action === 'resume' ? 'Resume' : 'Fix'}
-                  </button>
-                )}
-              </div>
-            </li>
-          ) : statusFailed ? (
-            <li className="voice-row voice-status" data-tone="setup">
-              <div className="voice-row-main">
-                <span className="voice-dot" aria-hidden="true" />
-                <p className="voice-status-line" role="status">
-                  Could not check setup
-                </p>
-                <button
-                  type="button"
-                  className="voice-link"
-                  onClick={retryStatus}
-                >
-                  Retry
-                </button>
-              </div>
-            </li>
-          ) : (
-            <li className="voice-row voice-status" aria-busy="true">
-              <span className="voice-skeleton voice-skeleton-line" />
-            </li>
-          )}
-        </Group>
-      </section>
-
-      <section className="voice-section" aria-labelledby="home-mode-title">
-        <SectionLabel id="home-mode-title" title="Default mode" />
-        <Group>
-          <li className="voice-row voice-row-block">
-            <Segmented
-              kind="pressed"
-              label="Default recording mode"
-              options={MODES}
-              value={settings?.mode as VoiceSettings['mode']}
-              onChange={onSetMode}
-              disabled={!settings}
-              describedBy="home-mode-hint"
-            />
-            <p className="voice-row-hint" id="home-mode-hint">
-              {settings ? MODE_HINT[settings.mode] : ' '}
+      <section className="voice-hero" aria-label="Odicto">
+        {home ? (
+          <div className="voice-hero-status" data-tone={home.tone}>
+            <span className="voice-dot" aria-hidden="true" />
+            <p className="voice-status-line" role="status">
+              {home.line}
             </p>
-          </li>
-        </Group>
-      </section>
+            {home.action && (
+              <button
+                type="button"
+                className="voice-link"
+                onClick={
+                  home.action === 'resume' ? onTogglePause : scrollToSetup
+                }
+              >
+                {home.action === 'resume' ? 'Resume' : 'Fix'}
+              </button>
+            )}
+          </div>
+        ) : statusFailed ? (
+          <div className="voice-hero-status" data-tone="setup">
+            <span className="voice-dot" aria-hidden="true" />
+            <p className="voice-status-line" role="status">
+              Could not check setup
+            </p>
+            <button type="button" className="voice-link" onClick={retryStatus}>
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="voice-hero-status" aria-busy="true">
+            <span className="voice-skeleton voice-skeleton-line" />
+          </div>
+        )}
 
-      {overlaySupported && (
-        <section className="voice-section" aria-label="Floating microphone">
-          <Group>
+        <div className="voice-hero-mode">
+          <Segmented
+            kind="pressed"
+            label="Default recording mode"
+            options={MODES}
+            value={settings?.mode as VoiceSettings['mode']}
+            onChange={onSetMode}
+            disabled={!settings}
+            describedBy="home-mode-hint"
+          />
+          <p className="voice-row-hint" id="home-mode-hint">
+            {settings ? MODE_HINT[settings.mode] : ' '}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="voice-engine-strip"
+          disabled={!engine}
+          aria-label={
+            engine
+              ? `Engine: ${engine.engine}${
+                  engine.chips.length ? `. On: ${engine.chips.join(', ')}` : ''
+                }. Open settings`
+              : 'Open settings'
+          }
+          onClick={onOpenSettings}
+        >
+          <span className="voice-engine-main">
+            <span className="voice-engine-label">Engine</span>
+            {engine ? (
+              <span className="voice-engine-name voice-mono">
+                {engine.engine}
+              </span>
+            ) : (
+              <span className="voice-skeleton voice-skeleton-line" />
+            )}
+            {engine && engine.chips.length > 0 && (
+              <span className="voice-engine-tags">
+                {engine.chips.map((chip) => (
+                  <span key={chip} className="voice-tag">
+                    {chip}
+                  </span>
+                ))}
+              </span>
+            )}
+          </span>
+          <ChevronRight size={18} />
+        </button>
+
+        {overlaySupported && (
+          <ul className="voice-hero-toggles" aria-label="Quick controls">
             <Row
               title="Floating microphone"
               secondary={floatingMicLine(settings, status?.overlay)}
@@ -239,9 +266,49 @@ export function HomePage({
                 />
               )}
             />
-          </Group>
-        </section>
-      )}
+          </ul>
+        )}
+      </section>
+
+      <section
+        className="voice-section voice-sandbox"
+        aria-labelledby="home-try-title"
+      >
+        <SectionLabel id="home-try-title" title="Try Odicto here" />
+        <textarea
+          className="voice-input voice-sandbox-input"
+          rows={2}
+          value={scratch}
+          onChange={(event) => setScratch(event.target.value)}
+          placeholder="Tap here to try voice or typing…"
+          aria-labelledby="home-try-title"
+          aria-describedby="home-try-note"
+          autoComplete="off"
+        />
+        <div className="voice-sandbox-meta">
+          <p id="home-try-note">
+            {scratch ? (
+              <>
+                <span className="voice-mono">{stats.words}</span>{' '}
+                {plural(stats.words, 'word')} ·{' '}
+                <span className="voice-mono">{stats.chars}</span>{' '}
+                {plural(stats.chars, 'character')}
+              </>
+            ) : (
+              'Stays on this screen. Never saved or sent.'
+            )}
+          </p>
+          {scratch && (
+            <button
+              type="button"
+              className="voice-link"
+              onClick={() => setScratch('')}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </section>
 
       <section className="voice-section" aria-labelledby="home-recent-title">
         <SectionLabel id="home-recent-title" title="Recent" />

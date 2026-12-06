@@ -6,16 +6,9 @@ import { commitVocabulary } from '../lib/vocabularyHints';
 import { HomePage } from './voice/HomePage';
 import { SettingsPage } from './voice/SettingsPage';
 import { HistoryPage } from './voice/HistoryPage';
-import { X } from 'lucide-react';
 import { menuHandled } from '../lib/menuHistory';
-import {
-  ArrowLeft,
-  CircleAlert,
-  History,
-  ICON_STROKE,
-  Info,
-  Settings,
-} from './voice/icons';
+import { HISTORY_LIMIT } from '../lib/historySearch';
+import { CircleAlert, History, Home, Info, Settings, X } from './voice/icons';
 import { ThemeToggle } from './voice/ThemeToggle';
 import { useAppearance } from './voice/useAppearance';
 import { useOpenRouterModels } from './voice/useOpenRouterModels';
@@ -62,7 +55,7 @@ function NoticeToast({
         aria-label="Dismiss"
         onClick={onDismiss}
       >
-        <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <X size={16} />
       </button>
     </div>
   );
@@ -75,10 +68,48 @@ const PAGE_TEXT = {
       'Switches and choices apply right away. Text and keys save when you tap Save changes.',
   },
   history: {
-    title: 'Recent words',
-    caption: 'Your latest 30 recordings. Stored only on this device.',
+    title: 'History',
+    caption: `Your latest ${HISTORY_LIMIT} recordings. Stored only on this device.`,
   },
 } as const;
+
+const TABS = [
+  { page: 'home', label: 'Home', Icon: Home },
+  { page: 'history', label: 'History', Icon: History },
+  { page: 'settings', label: 'Settings', Icon: Settings },
+] as const;
+
+/**
+ * The anchored tab bar. One 4 px accent dot marks the page on screen; Android
+ * back still returns to Home, because each inner page owns one history entry.
+ */
+function TabBar({
+  page,
+  onSelect,
+}: {
+  page: Page;
+  onSelect: (next: Page) => void;
+}) {
+  return (
+    <nav className="voice-tabbar" aria-label="Main">
+      <ul className="voice-tabbar-inner">
+        {TABS.map(({ page: target, label, Icon }) => (
+          <li key={target}>
+            <button
+              type="button"
+              className="voice-tab"
+              aria-current={page === target ? 'page' : undefined}
+              onClick={() => onSelect(target)}
+            >
+              <Icon size={22} />
+              <span>{label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 export function VoiceHome() {
   const {
@@ -235,15 +266,11 @@ export function VoiceHome() {
             <span className="voice-brand-dot">.</span>
           </h1>
         ) : (
-          <button
-            type="button"
-            className="voice-icon-btn voice-header-btn"
-            data-side="start"
-            aria-label="Back to home"
-            onClick={() => go('home')}
-          >
-            <ArrowLeft size={20} />
-          </button>
+          <p className="voice-brand" data-size="small">
+            <span className="voice-brand-mark" aria-hidden="true" />
+            odicto
+            <span className="voice-brand-dot">.</span>
+          </p>
         )}
         <div className="voice-header-actions">
           <ThemeToggle
@@ -253,19 +280,6 @@ export function VoiceHome() {
               void appearance.toggle(origin);
             }}
           />
-          <button
-            type="button"
-            className="voice-icon-btn voice-header-btn"
-            data-side="end"
-            aria-label={page === 'settings' ? 'Open history' : 'Open settings'}
-            onClick={() => go(page === 'settings' ? 'history' : 'settings')}
-          >
-            {page === 'settings' ? (
-              <History size={20} />
-            ) : (
-              <Settings size={20} />
-            )}
-          </button>
         </div>
       </header>
       <main className="voice-main" data-page={page}>
@@ -285,6 +299,7 @@ export function VoiceHome() {
               onTogglePause={togglePause}
               onRefreshStatus={refreshOnboarding}
               onOpenHistory={() => go('history')}
+              onOpenSettings={() => go('settings')}
               onCopied={tap}
               onCopyFailed={copyFailed}
               appUpdate={appUpdate.status}
@@ -351,6 +366,24 @@ export function VoiceHome() {
           </div>
         </div>
       )}
+      <TabBar
+        page={page}
+        onSelect={(next) => {
+          if (next !== page) {
+            go(next);
+            return;
+          }
+          // The tab on screen scrolls its page back to the top.
+          tap();
+          window.scrollTo({
+            top: 0,
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)')
+              .matches
+              ? 'auto'
+              : 'smooth',
+          });
+        }}
+      />
       <NoticeToast notice={notice} onDismiss={clearNotice} />
     </div>
   );

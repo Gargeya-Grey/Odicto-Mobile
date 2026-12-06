@@ -16,11 +16,11 @@ export const PROVIDERS: Record<LlmProvider, ProviderMeta> = {
     badge: 'Default · Ultra-Fast',
     description:
       'Ultra-low latency Google GenAI model for real-time mobile voice rewriting and instant execution.',
-    defaultModel: 'gemini-3.7-flash',
+    defaultModel: 'gemini-3.8-flash',
     popularModels: [
-      'gemini-3.7-flash',
+      'gemini-3.8-flash',
       'gemini-3.6-flash',
-      'gemini-3.1-pro-preview',
+      'gemini-3.5-flash-lite',
     ],
   },
   openrouter: {
@@ -29,7 +29,7 @@ export const PROVIDERS: Record<LlmProvider, ProviderMeta> = {
     badge: 'Multi-Model Hub',
     description:
       'Access hundreds of frontier models (Claude, Llama, Gemini, DeepSeek) through a single unified endpoint.',
-    defaultModel: 'poolside/laguna-xs-2.1:free',
+    defaultModel: 'google/gemma-4-26b-a4b-it:free',
     popularModels: [],
   },
   meta: {

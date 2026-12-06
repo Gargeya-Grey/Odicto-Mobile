@@ -227,14 +227,20 @@ internal class KeyboardExpansion(
     }
 
     /** Paints the keyboard surface from the column's drawn top to the bottom, nav bar included. */
+    /**
+     * The keyboard surface below the column's drawn top, edged along that top with a 1px hairline so the deck
+     * reads as its own plane over a light host app.
+     */
     private inner class NavigationBand(private val owner: View) : Drawable() {
         private val paint = Paint().apply { color = owner.context.getColor(R.color.odicto_keyboard_background) }
+        private val edge = Paint().apply { color = owner.context.getColor(R.color.odicto_deck_border) }
         override fun draw(canvas: Canvas) {
             val top = (bounds.top + visibleTop()).coerceIn(bounds.top, bounds.bottom)
             canvas.drawRect(bounds.left.toFloat(), top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
+            if (top < bounds.bottom) canvas.drawRect(bounds.left.toFloat(), top.toFloat(), bounds.right.toFloat(), top + 1f, edge)
         }
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha; edge.alpha = alpha }
+        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter; edge.colorFilter = colorFilter }
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }

@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import type { VoiceSettings } from '../../native/voice';
+import { normalize } from './useVoiceSettings';
+
+const base = {
+  enabled: true,
+  mode: 'raw',
+  provider: 'gemini',
+  model: '',
+  liveModel: 'gemini-3.5-transcribe-live',
+  liveProvider: 'gemini',
+  openaiLiveModel: 'gpt-live-transcribe',
+  openaiKeySet: false,
+  spokenLanguage: 'auto',
+  vocabularyHints: [],
+  systemPrompt: '',
+  systemPromptMode: 'append',
+  polishProvider: 'openrouter',
+  polishModel: 'google/gemma-4-26b-a4b-it:free',
+  polishSystemPrompt: '',
+  polishSystemPromptMode: 'append',
+  groqKeySet: false,
+  haptics: true,
+  hapticLevel: 2,
+  tapTolerance: 2,
+  autocorrectEnabled: false,
+  keySize: 'medium',
+  keyFont: 'instrument',
+  pinnedEmoji: [],
+  showTextPreview: true,
+  paused: false,
+  geminiKeySet: false,
+  openrouterKeySet: false,
+} as const;
+
+describe('normalize', () => {
+  it('fills the new-install defaults when an older native build omits the settings', () => {
+    const value = normalize(base as unknown as VoiceSettings);
+    expect(value.glideTypingEnabled).toBe(true);
+    expect(value.hinglishOutput).toBe(false);
+    expect(value).not.toHaveProperty('groqSmartPunctuation');
+  });
+
+  it('keeps the values the phone reports', () => {
+    const value = normalize({
+      ...base,
+      vocabularyHints: [],
+      pinnedEmoji: [],
+      glideTypingEnabled: false,
+      hinglishOutput: true,
+    });
+    expect(value.glideTypingEnabled).toBe(false);
+    expect(value.hinglishOutput).toBe(true);
+  });
+
+  it('replaces the delisted Laguna XS slugs and keeps custom models', () => {
+    for (const retired of [
+      'poolside/laguna-xs-2.1',
+      'poolside/laguna-xs-2.1:free',
+    ]) {
+      const value = normalize({
+        ...base,
+        provider: 'openrouter',
+        model: retired,
+        polishModel: retired,
+      } as unknown as VoiceSettings);
+      expect(value.model).toBe('google/gemma-4-26b-a4b-it:free');
+      expect(value.polishModel).toBe('google/gemma-4-26b-a4b-it:free');
+    }
+    const custom = normalize({
+      ...base,
+      provider: 'openrouter',
+      model: 'vendor/custom-model',
+      polishModel: 'poolside/laguna-xs-3',
+    } as unknown as VoiceSettings);
+    expect(custom.model).toBe('vendor/custom-model');
+    expect(custom.polishModel).toBe('poolside/laguna-xs-3');
+  });
+});

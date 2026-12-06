@@ -17,6 +17,8 @@ import app.odicto.mobile.network.DirectVoiceTransport
 import app.odicto.mobile.network.VoiceConfigurationException
 import app.odicto.mobile.storage.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.abs
@@ -26,6 +28,7 @@ class AudioCaptureService : Service() {
     private var recorder: AudioRecord? = null
     private var capture: Job? = null
     private var transport: DirectVoiceTransport? = null
+    private val events = Mutex()
     private var editor = -1L
     private var operation = ""
     @Volatile private var finishing = false
@@ -37,10 +40,13 @@ class AudioCaptureService : Service() {
     private var startedAt = 0L
     @Volatile private var releasedAt = 0L
     @Volatile private var framesRead = 0L
+    /** The loudest sample of this recording, for the digital-silence check on release. */
+    @Volatile private var maxPeak = 0
     /** Set at the stop request: the frame the capture loop reads up to before it ends. */
     @Volatile private var stopFrame = Long.MAX_VALUE
     private val levels = LevelRelay({ block -> scope.launch { block() } }) { level -> if (!finishing) updateVoice { it.copy(level = level) } }
-    private val backlog = AudioBacklog(MAX_BACKLOG_FRAMES)
+    /** Sized in startCapture, once the read size for the mode is known. */
+    private var backlog = AudioBacklog(CaptureTail.backlogFrames(CaptureTail.frameBytes("raw")))
     private val verbose by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -80,6 +86,9 @@ class AudioCaptureService : Service() {
                         liveProvider = settings.liveProvider, openaiLiveModel = settings.openaiLiveModel,
                         spokenLanguage = settings.spokenLanguage,
                         vocabularyHints = settings.vocabularyHints,
+                        hinglishOutput = settings.hinglishOutput,
+                        // Raw always runs the Groq formatting pass; the Whisper transcript stays the fallback.
+                        groqSmartPunctuation = true,
                         selectedText = if (mode == "ai") selectedText else "",
                         systemPrompt = if (mode == "ai") settings.systemPrompt else "",
                         systemPromptMode = app.odicto.mobile.dictation.PromptMode.forStored(settings.systemPromptMode, settings.systemPrompt),
@@ -88,7 +97,7 @@ class AudioCaptureService : Service() {
                         liveKey = if (mode == "live") credentials.get("voice-${settings.liveProvider}").orEmpty() else "")
                 }
                 if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return@launch
-                val created = DirectVoiceTransport(config, operation, editor, { event -> scope.launch { receive(event.toString()) } }, log = { if (verbose) android.util.Log.i(TAG, "transport: $it") })
+                val created = DirectVoiceTransport(config, operation, editor, { event -> scope.launch { events.withLock { receive(event.toString()) } } }, log = { if (verbose) android.util.Log.i(TAG, "transport: $it") })
                 transport = created
                 // The shared HTTP client is built on first use; keep that and the Live socket setup off the main thread.
                 withContext(Dispatchers.IO) { created.open() }
@@ -96,7 +105,7 @@ class AudioCaptureService : Service() {
             catch (_: Exception) { error("Cannot connect. Check your connection and voice settings.") }
         }
     }
-    private fun receive(text: String) {
+    private suspend fun receive(text: String) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
         try {
             val event = JSONObject(text)
@@ -113,10 +122,14 @@ class AudioCaptureService : Service() {
                 "processing" -> updateVoice { it.copy(message = if (it.mode == "ai") "Writing your answer…" else "Finishing…") }
                 "result" -> {
                     if (event.getString("operationId") != operation || event.getLong("editorSession") != editor) return
+                    if (VoiceSession.state.value.mode == "live" && !DictationCoordinator.awaitLiveReady(editor, operation)) {
+                        error("Live typing stopped: editor or cursor changed. Copy available text."); return
+                    }
                     ended = true; timeout?.cancel()
                     val output = event.getString("text"); val transcript = event.getString("transcript")
                     val outcome = DictationCoordinator.deliver(editor, output, operation)
-                    if (verbose) android.util.Log.i(TAG, "result after ${SystemClock.uptimeMillis() - startedAt}ms, release->result=${SystemClock.uptimeMillis() - releasedAt}ms, recorded=${audioBytes / 32}ms, outcome=$outcome")
+                    // Durations, sizes and the outcome only: never audio, transcript, prompt or key.
+                    if (verbose) android.util.Log.i(TAG, "result start->result=${SystemClock.uptimeMillis() - startedAt}ms release->result=${SystemClock.uptimeMillis() - releasedAt}ms recordedMs=${audioBytes / 32} outcome=$outcome")
                     VoiceSession.completed(operation, output, outcome)
                     scope.launch {
                         try {
@@ -129,7 +142,8 @@ class AudioCaptureService : Service() {
                 }
                 "error" -> error(event.optString("message", "Could not finish. Try again."))
             }
-        } catch (_: Exception) { error("Invalid voice response. Try again.") }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error("Invalid voice response. Try again.") }
     }
     private fun updateVoice(transform: (VoiceUi) -> VoiceUi) {
         if (VoiceSession.owns(operation)) VoiceSession.update(transform)
@@ -139,11 +153,14 @@ class AudioCaptureService : Service() {
             val size = CaptureTail.bufferBytes(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))
             val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
             if (audio.state != AudioRecord.STATE_INITIALIZED) { audio.release(); error("Microphone unavailable"); return false }
-            recorder = audio; audio.startRecording()
+            recorder = audio; maxPeak = 0; audio.startRecording()
             updateVoice { it.copy(phase = "recording", message = "Listening") }
-            if (verbose) android.util.Log.i(TAG, "capture started after ${SystemClock.uptimeMillis() - startedAt}ms, mode=${VoiceSession.state.value.mode}")
+            val mode = VoiceSession.state.value.mode
+            val frameBytes = CaptureTail.frameBytes(mode)
+            backlog = AudioBacklog(CaptureTail.backlogFrames(frameBytes))
+            if (verbose) android.util.Log.i(TAG, "capture start->mic=${SystemClock.uptimeMillis() - startedAt}ms mode=$mode frameBytes=$frameBytes")
             capture = scope.launch(Dispatchers.IO) {
-                val buffer = ByteArray(3200)
+                val buffer = ByteArray(frameBytes)
                 var dropping = false
                 try {
                     while (isActive && !ended) {
@@ -163,6 +180,7 @@ class AudioCaptureService : Service() {
                         if (!sent && !transportReady && backlog.isFull) { withContext(Dispatchers.Main) { error("Connection timed out. Try again.") }; break }
                         var peak = 0
                         for (i in 0 until count - 1 step 2) peak = maxOf(peak, abs(((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 255)).toShort().toInt()))
+                        if (peak > maxPeak) maxPeak = peak
                         // The meter must never hold up the next read: a stalled main thread would overrun the microphone.
                         if (!finishing) levels.offer((peak / 10000f).coerceIn(0f, 1f))
                         if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break
@@ -173,7 +191,7 @@ class AudioCaptureService : Service() {
                     // A release can land before the handshake finished: hold on briefly so the words that
                     // were already captured still reach the provider instead of being discarded.
                     if (!ended && backlog.isNotEmpty) flushWhenReady()
-                    if (verbose && finishing) android.util.Log.i(TAG, "capture ended ${SystemClock.uptimeMillis() - releasedAt}ms after release")
+                    if (verbose && finishing) android.util.Log.i(TAG, "capture release->tailDone=${SystemClock.uptimeMillis() - releasedAt}ms")
                 } catch (_: Exception) { if (!finishing && !ended) withContext(Dispatchers.Main) { error("Microphone interrupted. Try again.") } }
             }
             true
@@ -201,7 +219,12 @@ class AudioCaptureService : Service() {
         // on until it covers this request plus a short tail, then ends; the microphone stops after it.
         stopFrame = tailStopFrame(audio)
         finishing = true
-        scope.launch { capture?.join(); try { audio.stop() } catch (_: Exception) {}; audio.release(); if (recorder === audio) recorder = null; sendFinish() }
+        scope.launch {
+            capture?.join(); try { audio.stop() } catch (_: Exception) {}; audio.release(); if (recorder === audio) recorder = null
+            // A muted microphone gives pure zeros: say so here rather than upload silence to Groq.
+            if (CaptureTail.digitalSilence(VoiceSession.state.value.mode, maxPeak)) { error("No speech heard. Try again."); return@launch }
+            sendFinish()
+        }
         // A stalled read (an audio route change, say) would never reach the tail check: stopping the recorder wakes it.
         scope.launch { delay(CaptureTail.MAX_WAIT_MS + 200); if (recorder === audio) try { audio.stop() } catch (_: Exception) {} }
     }
@@ -229,11 +252,12 @@ class AudioCaptureService : Service() {
             if (!ended) error("Could not finish in time. Try again.")
         }
     }
-    private fun streamLive() {
+    private suspend fun streamLive() {
         val state = VoiceSession.state.value
         if (state.mode != "live") return
         val text = listOf(state.finalText, state.interim).filter { it.isNotBlank() }.joinToString(" ")
-        if (text.isNotEmpty() && !DictationCoordinator.stream(editor, text, operation)) error("Live typing stopped: editor or cursor changed. Copy available text.")
+        if (text.isNotEmpty() && (!DictationCoordinator.awaitLiveReady(editor, operation) ||
+                !DictationCoordinator.stream(editor, text, operation))) error("Live typing stopped: editor or cursor changed. Copy available text.")
     }
     private fun error(message: String) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
@@ -262,8 +286,6 @@ class AudioCaptureService : Service() {
         const val ACTION_START = "app.odicto.START_RECORDING"; const val ACTION_STOP = "app.odicto.STOP_RECORDING"
         const val ACTION_CANCEL = "app.odicto.CANCEL_RECORDING"
         const val EXTRA_OPERATION = "operationId"; const val EXTRA_SESSION = "editorSession"; private const val CHANNEL = "odicto-recording"; private const val TAG = "OdictoCapture"
-        /** 160 frames is about sixteen seconds of audio, just past the connect timeout. */
-        private const val MAX_BACKLOG_FRAMES = 160
         private const val FINISH_FLUSH_MS = 10_000L
     }
 }

@@ -23,6 +23,7 @@ import app.odicto.mobile.BuildConfig
 import app.odicto.mobile.R
 import app.odicto.mobile.dictation.*
 import app.odicto.mobile.overlay.*
+import app.odicto.mobile.storage.PersonalDictionary
 import app.odicto.mobile.storage.SecureCredentialStore
 import app.odicto.mobile.storage.VoicePreferences
 import app.odicto.mobile.theme.AppearanceStore
@@ -91,6 +92,7 @@ class OdictoImeService : InputMethodService() {
         override fun selectAll() = this@OdictoImeService.selectAll()
         override fun beginLive() = this@OdictoImeService.beginLive()
         override fun writeLive(text: String, finish: Boolean) = this@OdictoImeService.writeLive(text, finish)
+        override suspend fun awaitLiveReady() = this@OdictoImeService.awaitLiveReady()
         override fun endLive() = this@OdictoImeService.endLive()
     }
     /** Whether the keyboard is built for the night palette, and the context that builds it. See [OdictoTheme]. */
@@ -140,6 +142,8 @@ class OdictoImeService : InputMethodService() {
         super.onCreate()
         AppearanceStore.initialize(this)
         VoicePreferences.initialize(this); DictationCoordinator.registerTarget(target)
+        // The user's saved words, read off the main thread; glide and autocorrect use them once loaded.
+        PersonalDictionary.initialize(this)
         scope.launch { AppearanceStore.state.collect { applyAppearance() } }
         clipboardCapture = ClipboardCapture(this, scope).also { capture ->
             capture.onFreshClip = { text, token, copiedAt ->
@@ -304,6 +308,10 @@ class OdictoImeService : InputMethodService() {
         polishStatus?.apply {
             isClickable = false
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            typeface = OdictoKeyboardView.typefaceFor(ui)
+            background = statusPill(ui)
+            // Reapply horizontal padding after InsetDrawable background so text never touches the pill edge.
+            setPadding(voice.dp(12), 0, voice.dp(12), 0)
         }
         voice.keyboardCopyAllowed = ::canCopyRecovery
         voice.keyboardNotice = ::showKeyboardNotice
@@ -685,6 +693,18 @@ class OdictoImeService : InputMethodService() {
         statusExpiry = null
     }
 
+    /** The status line's capsule: a 34dp pill (7dp clear above and below in the 48dp row) with a 1px edge. */
+    private fun statusPill(ui: Context): android.graphics.drawable.Drawable {
+        val density = ui.resources.displayMetrics.density
+        val pill = android.graphics.drawable.GradientDrawable().apply {
+            setColor(ui.getColor(R.color.odicto_status_pill_fill))
+            setStroke(1, ui.getColor(R.color.odicto_status_pill_stroke))
+            cornerRadius = 17f * density
+        }
+        val inset = (7f * density + 0.5f).toInt()
+        return android.graphics.drawable.InsetDrawable(pill, 0, inset, 0, inset)
+    }
+
     private fun pauseStatusView() { statusViewActive = false; cancelStatusCallback() }
 
     private fun renderTopStatus() {
@@ -789,6 +809,23 @@ class OdictoImeService : InputMethodService() {
         controller?.onExternalEdit(selectionStart, selectionEnd)
         liveInsertion = LiveInsertion(initial); liveEditor = session; liveConnection = currentInputConnection
         return true
+    }
+    private suspend fun awaitLiveReady(): Boolean {
+        val writer = liveInsertion ?: return false
+        val connection = liveConnection ?: return false
+        val editor = liveEditor ?: return false
+        val deadline = SystemClock.uptimeMillis() + 160
+        while (true) {
+            if (session != editor || liveEditor != editor || liveInsertion !== writer ||
+                currentInputConnection !== connection || !EditorPolicy.permits(currentInputEditorInfo)) return false
+            val ready = try {
+                val preceding = if (writer.text.isEmpty()) "" else connection.getTextBeforeCursor(writer.text.length, 0)?.toString().orEmpty()
+                writer.ready(readSelection(), preceding)
+            } catch (_: Exception) { return false }
+            if (ready) return true
+            if (SystemClock.uptimeMillis() >= deadline) return false
+            delay(16)
+        }
     }
     private fun writeLive(text: String, finish: Boolean): Boolean {
         if (session == null || session != liveEditor || currentInputConnection !== liveConnection || !EditorPolicy.permits(currentInputEditorInfo)) return false

@@ -43,6 +43,7 @@ import {
   type useVoiceSettings,
 } from './useVoiceSettings';
 import type { useSettingsDraft } from './useSettingsDraft';
+import { PersonalWords } from './PersonalWords';
 import { VocabularyTags } from './VocabularyTags';
 
 const SECTIONS = [
@@ -191,7 +192,7 @@ const PROVIDERS: SelectGroup[] = [
   },
 ];
 
-const AUTO_LABEL = 'Auto · Laguna XS (free)';
+const AUTO_LABEL = 'Auto · Gemma 4 26B (free)';
 const AUTO_OPTION = { value: DEFAULT_OPENROUTER_MODEL, label: AUTO_LABEL };
 
 export function SettingsPage({
@@ -253,7 +254,8 @@ export function SettingsPage({
   const provider = draft.value('provider') ?? 'gemini';
   const model = draft.value('model') ?? '';
   const polishProvider = draft.value('polishProvider') ?? 'openrouter';
-  const polishModel = draft.value('polishModel') ?? 'poolside/laguna-xs-2.1';
+  const polishModel =
+    draft.value('polishModel') ?? 'google/gemma-4-26b-a4b-it:free';
   const polishKeySet =
     polishProvider === 'gemini'
       ? settings?.geminiKeySet
@@ -450,6 +452,23 @@ export function SettingsPage({
             )}
           />
           <Row
+            title="Glide typing"
+            secondary="Swipe across letters to type words on this device."
+            info="Runs completely on your phone using the bundled dictionary. Tap a suggestion to swap words, or press Backspace right after to delete the whole word. Disabled in password and identifier fields."
+            trailing={({ describedBy }) => (
+              <Switch
+                label="Glide typing"
+                describedBy={describedBy}
+                disabled={off}
+                checked={settings?.glideTypingEnabled ?? true}
+                onChange={(glideTypingEnabled) =>
+                  void update({ glideTypingEnabled })
+                }
+              />
+            )}
+          />
+          <PersonalWords disabled={off} />
+          <Row
             title="Show text preview"
             secondary="Words under the voice status."
             info="Show processed words below the voice status. Turn off for smaller controls; words still go to your editor and history."
@@ -484,7 +503,7 @@ export function SettingsPage({
             draft={draft}
             placeholderSet="Enter a new key to replace saved key"
             placeholderUnset="Required for Raw and AI speech"
-            hint="Raw uses Groq Whisper. AI uses Groq for speech, then your selected answer provider."
+            hint="Raw uses Groq Whisper, then one Groq formatting pass for punctuation (the Whisper text is kept if it fails). AI uses Groq for speech, then your selected answer provider."
             onRemove={() => void removeKey('groqKey')}
           />
           <Row
@@ -529,6 +548,20 @@ export function SettingsPage({
                 onCommit={draft.addVocabulary}
                 onRemove={draft.removeVocabulary}
                 onClear={draft.clearVocabulary}
+              />
+            )}
+          />
+          <Row
+            title="Hinglish output (Romanized Hindi)"
+            secondary="Write Hindi speech in English letters for Groq and Live."
+            info="Guides Groq and Live to write Hindi in natural Latin script (Hinglish) and converts any Devanagari output on your device."
+            trailing={({ describedBy }) => (
+              <Switch
+                label="Hinglish output (Romanized Hindi)"
+                describedBy={describedBy}
+                disabled={off}
+                checked={settings?.hinglishOutput ?? false}
+                onChange={(hinglishOutput) => void update({ hinglishOutput })}
               />
             )}
           />

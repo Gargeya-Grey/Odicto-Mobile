@@ -17,7 +17,8 @@ import kotlin.math.ln
  *  3. A contraction typed without its apostrophe (dont, im, youre ...) becomes the apostrophe form. Words
  *     that are valid English as written (cant, lets, ill, id, were, well, shell, wed, its) are not in that
  *     table. Listed contractions win even over a dictionary hit (wont, hes, shes, whats, wheres).
- *  4. A dictionary word, and anything in the never-correct list (slang, tech words), is left alone.
+ *  4. A dictionary word, anything in the never-correct list (slang, tech words), and any of the user's
+ *     own words (the personal dictionary and vocabulary hints, passed as `custom`) is left alone.
  *  5. The reviewed typo table wins when it has the word (multi-error misspellings such as definately).
  *  6. Otherwise every dictionary word one edit away is scored. Lower is better:
  *       score = editCost + 0.15 * log2(rank + 2)         (rank 0 is the most frequent word)
@@ -62,10 +63,10 @@ internal class EnglishSpelling(words: List<String>) {
      * Up to three complete-word replacements, with adjacent transpositions treated as one edit.
      * When [autocorrect] (sentence start allowed) has a replacement, it is first.
      */
-    fun suggest(word: String): List<String> {
-        val auto = autocorrect(word, sentenceStart = true)
+    fun suggest(word: String, custom: Set<String> = emptySet()): List<String> {
+        val auto = autocorrect(word, sentenceStart = true, custom = custom)
         val lower = normalizedInput(word) ?: return listOfNotNull(auto)
-        if (lower in ranks) return listOfNotNull(auto)
+        if (lower in ranks || lower in custom) return listOfNotNull(auto)
         val found = hashSetOf<String>()
         fun consider(candidate: String) {
             if (candidate != lower && candidate in ranks) found.add(candidate)
@@ -98,8 +99,10 @@ internal class EnglishSpelling(words: List<String>) {
     /**
      * The replacement to apply when the user presses space, or null to leave the word. [word] is the run of
      * ASCII letters before the cursor. [sentenceStart] says whether a Title-case word begins a sentence.
+     * [custom] holds the user's own words in lowercase; they are never replaced.
      */
-    fun autocorrect(word: String, sentenceStart: Boolean): String? {
+    fun autocorrect(word: String, sentenceStart: Boolean, custom: Set<String> = emptySet()): String? {
+        if (custom.isNotEmpty() && word.lowercase(Locale.ROOT) in custom) return null
         val kind = classify(word)
         if (kind == CASE_NONE) return null
         val title = kind == CASE_TITLE
@@ -147,6 +150,21 @@ internal class EnglishSpelling(words: List<String>) {
             val result = sortedWords[bestIndex[it]]
             if (kind == CASE_TITLE) result[0].uppercaseChar() + result.substring(1) else result
         }
+    }
+
+    /**
+     * Whether the keyboard may offer to save [word] to the personal dictionary: three or more ASCII
+     * letters, not a dictionary word, slang, a listed typo or a contraction, not the start of a longer
+     * dictionary word (the user may still be typing it), not the start of any word in [others]
+     * (lowercase: the user's own words and the Hinglish list), and not a typo autocorrect would fix.
+     */
+    fun isUnfamiliar(word: String, others: Collection<String> = emptyList()): Boolean {
+        if (word.length !in 3..MAX_WORD_LENGTH || !word.all { it in 'a'..'z' || it in 'A'..'Z' }) return false
+        val lower = word.lowercase(Locale.ROOT)
+        if (lower in ranks || lower in NEVER_CORRECT || lower in TYPOS || lower in CONTRACTIONS) return false
+        if (complete(lower, 1).isNotEmpty()) return false
+        if (others.any { it.startsWith(lower) }) return false
+        return autocorrect(lower, sentenceStart = true) == null
     }
 
     private fun lowerBound(key: String): Int {
@@ -298,7 +316,8 @@ internal class EnglishSpelling(words: List<String>) {
          * Dictionary-free subset of autocorrect, for use before the vocabulary has loaded: "i", the
          * contraction table and the reviewed typo table. Same case rules as [EnglishSpelling.autocorrect].
          */
-        fun builtinCorrection(word: String, sentenceStart: Boolean): String? {
+        fun builtinCorrection(word: String, sentenceStart: Boolean, custom: Set<String> = emptySet()): String? {
+            if (custom.isNotEmpty() && word.lowercase(Locale.ROOT) in custom) return null
             val kind = classify(word)
             if (kind == CASE_NONE) return null
             val title = kind == CASE_TITLE

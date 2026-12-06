@@ -6,8 +6,17 @@ import androidx.datastore.preferences.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-const val DEFAULT_POLISH_MODEL = "poolside/laguna-xs-2.1"
-const val DEFAULT_GEMINI_POLISH_MODEL = "gemini-3.5-flash-lite"
+/** OpenRouter's free Gemma 4 26B A4B: a fast mixture-of-experts model with reasoning off by default. */
+const val DEFAULT_OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free"
+const val DEFAULT_POLISH_MODEL = DEFAULT_OPENROUTER_MODEL
+const val DEFAULT_GEMINI_POLISH_MODEL = "gemini-3.8-flash"
+
+/** OpenRouter delisted Laguna XS 2.1, so a saved slug would fail with 404. Read it as the current free default. */
+internal val RETIRED_OPENROUTER_MODELS = setOf("poolside/laguna-xs-2.1", "poolside/laguna-xs-2.1:free")
+
+/** The stored model, with a retired OpenRouter slug replaced; every other value is kept as saved. */
+internal fun migrateRetiredModel(stored: String?): String? =
+    if (stored in RETIRED_OPENROUTER_MODELS) DEFAULT_OPENROUTER_MODEL else stored
 
 /**
  * Keyboard feel settings.
@@ -25,6 +34,8 @@ data class KeySettings(
     val clipHistory: List<String> = emptyList(),
     val tapTolerance: Int = 2,
     val autocorrectEnabled: Boolean = false,
+    /** On-device glide (swipe) typing over the bundled dictionary. */
+    val glideTypingEnabled: Boolean = true,
 ) {
     companion object {
         const val SIZE_SMALL = "small"
@@ -77,6 +88,8 @@ data class VoiceSettings(
     val polishSystemPromptMode: String = "append",
     val showTextPreview: Boolean = true,
     val paused: Boolean = false,
+    /** Asks Groq and Live for Hindi in Latin script and converts any Devanagari output on the device. */
+    val hinglishOutput: Boolean = false,
     val keys: KeySettings = KeySettings(),
     /** True only for Polish settings obtained from a successful DataStore read. */
     val polishSettingsReadable: Boolean = false,
@@ -138,7 +151,7 @@ object VoicePreferences {
                     mode = preferences[stringPreferencesKey("voice_mode")] ?: "raw",
                     provider = preferences[stringPreferencesKey("voice_provider")]
                         ?.takeIf { it == "gemini" || it == "openrouter" } ?: "gemini",
-                    model = preferences[stringPreferencesKey("voice_model")] ?: "",
+                    model = migrateRetiredModel(preferences[stringPreferencesKey("voice_model")]) ?: "",
                     haptics = haptics,
                     x = preferences[intPreferencesKey("voice_x")] ?: -1,
                     y = preferences[intPreferencesKey("voice_y")] ?: -1,
@@ -152,13 +165,14 @@ object VoicePreferences {
                     systemPrompt = savedPrompt,
                     systemPromptMode = PromptMode.forStored(preferences[stringPreferencesKey("voice_system_prompt_mode")], savedPrompt).wire,
                     polishProvider = polishProvider ?: "openrouter",
-                    polishModel = preferences[stringPreferencesKey("voice_polish_model")]
+                    polishModel = migrateRetiredModel(preferences[stringPreferencesKey("voice_polish_model")])
                         ?.takeIf { it.isNotBlank() && it.length <= 200 } ?: DEFAULT_POLISH_MODEL,
                     polishSystemPrompt = savedPolishPrompt,
                     polishSystemPromptMode = PromptMode.forStored(preferences[stringPreferencesKey("voice_polish_system_prompt_mode")], savedPolishPrompt).wire,
                     polishSettingsReadable = polishSettingsReadable,
                     showTextPreview = preferences[booleanPreferencesKey("voice_show_text_preview")] ?: true,
                     paused = preferences[booleanPreferencesKey("voice_paused")] ?: false,
+                    hinglishOutput = preferences[booleanPreferencesKey("voice_hinglish_output")] ?: false,
                     keys = KeySettings(
                         // A store written before levels existed only has the boolean.
                         hapticLevel = (preferences[intPreferencesKey("voice_haptic_level")]
@@ -168,6 +182,7 @@ object VoicePreferences {
                         keyFont = keyFont,
                         tapTolerance = ((preferences.asMap().entries.firstOrNull { it.key.name == "voice_tap_tolerance" }?.value as? Int) ?: 2).coerceIn(0, 2),
                         autocorrectEnabled = preferences[booleanPreferencesKey("voice_autocorrect_enabled")] ?: false,
+                        glideTypingEnabled = preferences[booleanPreferencesKey("voice_glide_typing_enabled")] ?: true,
                         pinnedEmoji = readList(preferences, "voice_pinned_emoji", SEPARATOR, MAX_PINNED),
                         recentEmoji = readList(preferences, "voice_recent_emoji", SEPARATOR, MAX_RECENT),
                         pinnedClips = readList(preferences, "voice_pinned_clips", CLIP_SEPARATOR, MAX_PINNED),
@@ -203,11 +218,13 @@ object VoicePreferences {
             p[stringPreferencesKey("voice_polish_system_prompt_mode")] = value.polishSystemPromptMode
             p[booleanPreferencesKey("voice_show_text_preview")] = value.showTextPreview
             p[booleanPreferencesKey("voice_paused")] = value.paused
+            p[booleanPreferencesKey("voice_hinglish_output")] = value.hinglishOutput
             p[intPreferencesKey("voice_haptic_level")] = value.keys.hapticLevel
             p[stringPreferencesKey("voice_key_size")] = value.keys.keySize
             p[stringPreferencesKey("voice_key_font")] = value.keys.keyFont
             p[intPreferencesKey("voice_tap_tolerance")] = toleranceOf(value)
             p[booleanPreferencesKey("voice_autocorrect_enabled")] = value.keys.autocorrectEnabled
+            p[booleanPreferencesKey("voice_glide_typing_enabled")] = value.keys.glideTypingEnabled
             p[booleanPreferencesKey("voice_key_font_migrated")] = true
             p[stringPreferencesKey("voice_pinned_emoji")] = value.keys.pinnedEmoji.joinToString(SEPARATOR)
             p[stringPreferencesKey("voice_recent_emoji")] = value.keys.recentEmoji.joinToString(SEPARATOR)

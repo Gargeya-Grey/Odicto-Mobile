@@ -18,6 +18,9 @@ const OUTCOME: Record<string, string> = {
   incomplete: 'Incomplete',
 };
 const outcomeLabel = (outcome: string) => OUTCOME[outcome] ?? 'Saved';
+/** Badge colour: emerald for inserted, amber for incomplete, muted for anything saved to copy. */
+const outcomeTone = (outcome: string) =>
+  outcome === 'inserted' || outcome === 'incomplete' ? outcome : 'saved';
 
 /** A clock that ticks every 30 s while a history list is on screen. */
 export function useNow() {
@@ -93,13 +96,16 @@ export function HistoryEntry({
     <li className="voice-entry">
       <p className="voice-entry-meta">
         <time
+          className="voice-mono"
           dateTime={new Date(item.createdAt).toISOString()}
           title={new Date(item.createdAt).toLocaleString()}
         >
           {formatRelativeTime(item.createdAt, now)}
         </time>
-        {' · '}
-        <span data-outcome={item.outcome}>{outcome}</span>
+        <span className="voice-sr"> · </span>
+        <span className="voice-badge" data-outcome={outcomeTone(item.outcome)}>
+          {outcome}
+        </span>
       </p>
       <button
         type="button"

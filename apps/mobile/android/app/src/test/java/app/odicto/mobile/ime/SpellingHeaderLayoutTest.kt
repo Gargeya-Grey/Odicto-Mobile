@@ -217,7 +217,7 @@ class SpellingHeaderLayoutTest {
         var choices = 0
         var undos = 0
         val covers = mutableListOf<Boolean>()
-        val strip = SpellingStrip(row, { choices++ }, {}, { undos++ }, { covers += it })
+        val strip = SpellingStrip(row, { choices++ }, {}, { undos++ }, { covers += it }, {})
         try {
             val empty = measure(root)
             strip.render(true, "becuase", null)
@@ -251,7 +251,7 @@ class SpellingHeaderLayoutTest {
         val root = LayoutInflater.from(context).inflate(R.layout.ime_keyboard, null, false)
         val row = root.findViewById<LinearLayout>(R.id.ime_suggestions)
         var choices = 0
-        val strip = SpellingStrip(row, { choices++ }, {}, {}, {})
+        val strip = SpellingStrip(row, { choices++ }, {}, {}, {}, {})
         try {
             strip.render(true, "becuase", null)
             val old = waitForCandidate(row)

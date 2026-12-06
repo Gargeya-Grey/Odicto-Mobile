@@ -113,67 +113,208 @@ class KeyboardPrecisionViewTest {
         assertEquals(listOf(1), moves)
         assertTrue(pressed.isEmpty())
     }
-    @Test fun uppercasePreviewActivatesAt300msAndAcceptsOnlyOnRelease() {
+    private val cellPx get() = 34f * context.resources.displayMetrics.density
+
+    @Test fun theJadeActionKeyDrawsItsLabelInTheOnAccentInk() {
+        val view = OdictoKeyboardView(context)
+        view.useQuickRow()
+        view.setEnterAction(app.odicto.mobile.ime.ImeActions.Kind.SEND)
+        layout(view, 400)
+        val inks = mutableMapOf<String, Int>()
+        val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        view.draw(object : android.graphics.Canvas(bitmap) {
+            override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) {
+                inks[text] = paint.color
+                super.drawText(text, x, y, paint)
+            }
+        })
+        bitmap.recycle()
+        assertEquals("dark ink on jade was unreadable in the light theme", context.getColor(R.color.odicto_on_accent), inks["Send"])
+        assertEquals("the other keys keep the label ink", context.getColor(R.color.odicto_key_label), inks[","])
+    }
+
+    @Test fun holdOpensAt300msWithTheSymbolUnderTheFingerAndAcceptsOnlyOnRelease() {
         val view = OdictoKeyboardView(context)
         layout(view, 400)
         val pressed = mutableListOf<String>()
         var captures = 0
-        var accepts = 0
+        val accepted = mutableListOf<String>()
         var dispatched: OdictoKeyboardView.KeySpec? = null
         view.setOnKeyListener { pressed += it.output; dispatched = it }
-        view.setUppercaseChoiceListener { spec ->
+        view.setHoldChoiceListener { spec ->
             assertSame(dispatched, spec)
-            assertEquals("q", spec.output)
+            assertEquals("g", spec.output)
             captures++
-            val accept: () -> Boolean = { accepts++; false }
+            val accept: (String) -> Boolean = { accepted += it; false }
             accept
         }
-        val p = point(key(view, "q"))
+        val p = point(key(view, "g"))
         touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
-        assertEquals(listOf("q"), pressed)
+        assertEquals(listOf("g"), pressed)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(299))
-        assertEquals("q", view.visiblePreview())
+        assertEquals("g", view.visiblePreview())
+        assertNull(view.visibleHold())
         touch(view, MotionEvent.ACTION_UP, p.first, p.second)
-        assertEquals(0, accepts)
+        assertTrue("a tap never replaces its letter", accepted.isEmpty())
+        assertEquals("taps do not prepare a replacement", 0, captures)
         assertNull(view.visiblePreview())
+
         touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(299))
-        assertEquals("q", view.visiblePreview())
+        assertNull(view.visibleHold())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
-        assertEquals("Q", view.visiblePreview())
-        assertEquals(0, accepts)
-        var capitalDraws = 0
+        assertEquals(listOf("&", "G"), view.visibleHold())
+        assertEquals("the symbol is the choice under the finger", "&", view.selectedHold())
+        assertNull("the strip replaces the pressed-key preview", view.visiblePreview())
+        assertTrue(accepted.isEmpty())
+        val drawn = mutableListOf<String>()
         val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
         view.draw(object : android.graphics.Canvas(bitmap) {
             override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) {
-                if (text == "Q") capitalDraws++
+                drawn += text
                 super.drawText(text, x, y, paint)
             }
         })
-        assertEquals("The key and its preview must both draw the capital", 2, capitalDraws)
         bitmap.recycle()
+        assertEquals("the key's corner hint and the strip both show the symbol", 2, drawn.count { it == "&" })
+        assertEquals("the strip offers the capital", 1, drawn.count { it == "G" })
         touch(view, MotionEvent.ACTION_UP, p.first, p.second)
-        assertEquals(1, accepts)
-        assertNull(view.visiblePreview())
-        assertEquals(2, captures)
-        assertEquals(listOf("q", "q"), pressed)
+        assertEquals(listOf("&"), accepted)
+        assertNull(view.visibleHold())
+        assertEquals(1, captures)
+        assertEquals(listOf("g", "g"), pressed)
     }
 
-    @Test fun movingAwayOrChangingPageCancelsUppercase() {
+    @Test fun aShortSlideChoosesTheCapitalAndSlidingOffKeepsTheLetter() {
+        val view = OdictoKeyboardView(context)
+        layout(view, 400)
+        val accepted = mutableListOf<String>()
+        view.setHoldChoiceListener { val accept: (String) -> Boolean = { accepted += it; true }; accept }
+        val p = point(key(view, "g"))
+        touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        touch(view, MotionEvent.ACTION_MOVE, p.first + cellPx, p.second)
+        assertEquals("G", view.selectedHold())
+        touch(view, MotionEvent.ACTION_MOVE, p.first, p.second)
+        assertEquals("sliding back selects the symbol again", "&", view.selectedHold())
+        touch(view, MotionEvent.ACTION_MOVE, p.first + cellPx, p.second)
+        touch(view, MotionEvent.ACTION_UP, p.first + cellPx, p.second)
+        assertEquals(listOf("G"), accepted)
+
+        touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        touch(view, MotionEvent.ACTION_MOVE, p.first + cellPx * 4, p.second)
+        assertNotNull("the strip stays open so the finger can come back", view.visibleHold())
+        assertNull(view.selectedHold())
+        touch(view, MotionEvent.ACTION_UP, p.first + cellPx * 4, p.second)
+        assertEquals("a release off the strip keeps the letter", listOf("G"), accepted)
+    }
+
+    @Test fun theSymbolStaysUnderTheFingerAtTheScreenEdgeAndCapitalsOfferOnlyTheSymbol() {
+        val view = OdictoKeyboardView(context)
+        layout(view, 400)
+        val accepted = mutableListOf<String>()
+        view.setHoldChoiceListener { val accept: (String) -> Boolean = { accepted += it; true }; accept }
+        val p = point(key(view, "p"))
+        touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        assertEquals("the strip has no room to the right of P, so the capital goes left", listOf("P", "}"), view.visibleHold())
+        assertEquals("}", view.selectedHold())
+        touch(view, MotionEvent.ACTION_UP, p.first, p.second)
+        assertEquals(listOf("}"), accepted)
+
+        view.setShifted(true)
+        val a = point(key(view, "A"))
+        touch(view, MotionEvent.ACTION_DOWN, a.first, a.second)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        assertEquals(listOf("@"), view.visibleHold())
+        touch(view, MotionEvent.ACTION_UP, a.first, a.second)
+        assertEquals(listOf("}", "@"), accepted)
+    }
+
+    @Test fun steadyHoldAtEitherEndOfAWideKeyStillChoosesTheSymbol() {
+        val view = OdictoKeyboardView(context)
+        layout(view, 1200)
+        val accepted = mutableListOf<String>()
+        view.setHoldChoiceListener { { accepted += it; true } }
+        val g = key(view, "g")
+        val center = point(g)
+        assertTrue("the key is wider than a hold cell", g.width > cellPx)
+        for (offset in listOf(-0.45f, 0.45f)) {
+            val x = center.first + offset * g.width
+            touch(view, MotionEvent.ACTION_DOWN, x, center.second)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+            touch(view, MotionEvent.ACTION_UP, x, center.second)
+        }
+        assertEquals(listOf("&", "&"), accepted)
+    }
+
+    @Test fun movingAwayBeforeItOpensOrChangingPageCancelsTheHold() {
         val view = OdictoKeyboardView(context)
         layout(view, 400)
         var accepts = 0
-        view.setUppercaseChoiceListener { val accept: () -> Boolean = { accepts++; true }; accept }
+        view.setHoldChoiceListener { val accept: (String) -> Boolean = { accepts++; true }; accept }
         val p = point(key(view, "q"))
         touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
         touch(view, MotionEvent.ACTION_MOVE, -1f, -1f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        assertNull("a finger that left the key before the hold does not open it", view.visibleHold())
         touch(view, MotionEvent.ACTION_UP, p.first, p.second)
         touch(view, MotionEvent.ACTION_DOWN, p.first, p.second)
         view.showPage(OdictoKeyboardView.Page.NUMBERS)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
         touch(view, MotionEvent.ACTION_UP, p.first, p.second)
         assertEquals(0, accepts)
+    }
+
+    @Test fun everyLetterHoldSymbolSitsAtTheSamePlaceOnTheNumberPage() {
+        val view = OdictoKeyboardView(context)
+        layout(view, 400)
+        val places = "qwertyuiopasdfghjklzxcvbnm".associate { letter ->
+            val cap = key(view, letter.toString())
+            letter to ((cap.parent as View).y to cap.x)
+        }
+        view.showPage(OdictoKeyboardView.Page.NUMBERS)
+        layout(view, 400)
+        for ((letter, place) in places) {
+            val symbol = app.odicto.mobile.ime.HoldSymbols.symbolFor(letter.toString())!!
+            val cap = key(view, symbol)
+            assertEquals("$letter and $symbol share a row", place.first, (cap.parent as View).y)
+            assertEquals("$letter and $symbol share a column", place.second, cap.x)
+        }
+    }
+
+    @Test fun forgivingToleranceGivesTheEmptyEndsOfTheHomeRowToAAndL() = kotlinx.coroutines.runBlocking {
+        val pressed = mutableListOf<String>()
+        fun tapEnds(rtl: Boolean = false): List<String> {
+            val view = OdictoKeyboardView(context)
+            view.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            layout(view, 400)
+            pressed.clear()
+            view.setOnKeyListener { pressed += it.output }
+            val a = key(view, "a")
+            val l = key(view, "l")
+            val y = point(a).second
+            val first = minOf(a.x, l.x)
+            val last = maxOf(a.x + a.width, l.x + l.width)
+            for (x in listOf(1f, first / 2f, (view.width + last) / 2f, view.width - 1f)) {
+                touch(view, MotionEvent.ACTION_DOWN, x, y)
+                touch(view, MotionEvent.ACTION_UP, x, y)
+            }
+            // The rows above and below keep their own keys: the reach never crosses a row.
+            val q = point(key(view, "q"))
+            val qSide = if (rtl) view.width - 0.5f else 0f
+            touch(view, MotionEvent.ACTION_DOWN, qSide, q.second)
+            touch(view, MotionEvent.ACTION_UP, qSide, q.second)
+            return pressed.toList()
+        }
+        for (tolerance in 0..1) {
+            app.odicto.mobile.storage.VoicePreferences.save(context, app.odicto.mobile.storage.VoiceSettings(keys = app.odicto.mobile.storage.KeySettings(tapTolerance = tolerance)))
+            assertEquals("tolerance $tolerance keeps the empty slots inert", emptyList<String>(), tapEnds())
+        }
+        app.odicto.mobile.storage.VoicePreferences.save(context, app.odicto.mobile.storage.VoiceSettings(keys = app.odicto.mobile.storage.KeySettings(tapTolerance = 2)))
+        assertEquals(listOf("a", "a", "l", "l", "q"), tapEnds())
+        assertEquals("the ends stay distinct when the row is mirrored", listOf("l", "l", "a", "a", "q"), tapEnds(rtl = true))
     }
 
     @Test fun constrainedLandscapeHeightKeepsEveryRowInsideView() {

@@ -32,6 +32,18 @@ object HttpClients {
     }
     /** Gemini Live only: the socket pings while it is open. */
     val live: OkHttpClient by lazy { voice.newBuilder().pingInterval(20, TimeUnit.SECONDS).build() }
+    /**
+     * [ConnectionPrewarmer] only: an empty HEAD that opens DNS, TCP and TLS in the shared pool while the user speaks.
+     * Short timeouts, so a slow network gives up on the warm-up instead of holding a dispatcher slot.
+     */
+    val prewarm: OkHttpClient by lazy {
+        voice.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS)
+            .writeTimeout(2, TimeUnit.SECONDS).callTimeout(2, TimeUnit.SECONDS).build()
+    }
+    /** Raw mode's Groq formatting pass: a hard 5.5-second cap so it can never stall a dictation. */
+    val groqFormat: OkHttpClient by lazy {
+        voice.newBuilder().callTimeout(DirectVoiceTransport.FORMAT_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
 }
 
 /** Debug builds only: how long each phase of one provider call took. Host, sizes and durations; never content. */

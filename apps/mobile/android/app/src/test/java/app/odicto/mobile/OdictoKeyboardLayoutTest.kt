@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import app.odicto.mobile.ime.BackspacePace
+import app.odicto.mobile.ime.DelayedEditorReplayFixture
 import app.odicto.mobile.ime.ImeActions
 import app.odicto.mobile.ime.KeyboardController
 import app.odicto.mobile.ime.OdictoImeService
@@ -483,7 +484,7 @@ class OdictoKeyboardLayoutTest {
         assertEquals(3, positions.last())
     }
 
-    @Test fun uppercaseHoldReplacesOnlyTheCommittedLetter() {
+    @Test fun aHeldLetterIsReplacedByItsSymbolOrCapitalOnlyWhileItIsStillTheCommittedLetter() {
         val service = Robolectric.buildService(OdictoImeService::class.java).create().get()
         val root = LayoutInflater.from(service).inflate(R.layout.ime_keyboard, null, false)
         val connection = object : BaseInputConnection(View(service), true) {
@@ -513,14 +514,110 @@ class OdictoKeyboardLayoutTest {
         assertEquals("hi q", connection.editable.toString())
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(301))
         dispatch(keyboard, MotionEvent.ACTION_UP, x, y)
-        assertEquals("hi Q", connection.editable.toString())
+        assertEquals("a release without a slide types the symbol", "hi %", connection.editable.toString())
         controller.onSelectionChanged(4, 4)
+        dispatch(keyboard, MotionEvent.ACTION_DOWN, x, y)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(301))
+        val capital = x + 34f * context.resources.displayMetrics.density
+        dispatch(keyboard, MotionEvent.ACTION_MOVE, capital, y)
+        dispatch(keyboard, MotionEvent.ACTION_UP, capital, y)
+        assertEquals("one cell over is the capital", "hi %Q", connection.editable.toString())
+        controller.onSelectionChanged(5, 5)
         dispatch(keyboard, MotionEvent.ACTION_DOWN, x, y)
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(301))
         connection.setSelection(1, 1)
         controller.onSelectionChanged(1, 1)
         dispatch(keyboard, MotionEvent.ACTION_UP, x, y)
-        assertEquals("hi Qq", connection.editable.toString())
+        assertEquals("a cursor that moved keeps the letter", "hi %Qq", connection.editable.toString())
+    }
+
+    @Test fun aHeldLetterTypesItsSymbolInAPasswordFieldWithoutReadingIt() {
+        val service = Robolectric.buildService(OdictoImeService::class.java).create().get()
+        val root = LayoutInflater.from(service).inflate(R.layout.ime_keyboard, null, false)
+        var reads = 0
+        val commits = mutableListOf<String>()
+        val connection = object : BaseInputConnection(View(service), true) {
+            override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence? { reads++; return super.getTextBeforeCursor(length, flags) }
+            override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): android.view.inputmethod.SurroundingText? { reads++; return null }
+            override fun getExtractedText(request: android.view.inputmethod.ExtractedTextRequest?, flags: Int): android.view.inputmethod.ExtractedText? { reads++; return null }
+            override fun getSelectedText(flags: Int): CharSequence? { reads++; return null }
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                commits += text.toString()
+                return super.commitText(text, newCursorPosition)
+            }
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
+                error("the hold must never delete first")
+            override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
+                error("the hold must never delete first")
+        }
+        val controller = KeyboardController(service, root) { connection }
+        controller.onStartInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            initialSelStart = -1
+            initialSelEnd = -1
+        })
+        val keyboard = root.findViewById<OdictoKeyboardView>(R.id.ime_keyboard)
+        measure(keyboard)
+        val (x, y) = centerOf(keyboard, "a")
+        dispatch(keyboard, MotionEvent.ACTION_DOWN, x, y)
+        assertTrue(commits.isEmpty())
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(301))
+        assertTrue(commits.isEmpty())
+        dispatch(keyboard, MotionEvent.ACTION_UP, x, y)
+        assertEquals("@", connection.editable.toString())
+        assertEquals(listOf("@"), commits)
+        assertEquals("a protected field is never read", 0, reads)
+    }
+
+    @Test fun aReadableEditorWithAnUnknownCursorStillOffersTheHold() {
+        DelayedEditorReplayFixture("prefix ").use { f ->
+            f.controller.onStartInput(EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                initialSelStart = -1
+                initialSelEnd = -1
+            })
+            measure(f.keyboard)
+            f.press("a")
+            f.advance(310, notify = false)
+            assertEquals("prefix ", f.editor.text)
+            f.release("a")
+            f.advance(200, notify = false)
+            assertEquals("prefix @", f.editor.text)
+            assertEquals(0, f.editor.readCount)
+            assertEquals(0, f.editor.submittedDeletes)
+        }
+    }
+
+    @Test fun aReturnToAnEarlierCursorInvalidatesAPendingProtectedHold() {
+        DelayedEditorReplayFixture("prefix ").use { f ->
+            val password = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            f.restart(password)
+            f.tap("q")
+            f.advance(100, notify = false)
+            f.press("a")
+            f.advance(310, notify = false)
+            f.editor.cursor = 7
+            f.editor.selectionEnd = 7
+            f.controller.onSelectionChanged(8, 8, 7, 7, -1, -1)
+            f.release("a")
+            f.advance(200, notify = false)
+            assertEquals("prefix q", f.editor.text)
+            assertEquals(0, f.editor.submittedDeletes)
+            assertEquals(0, f.editor.readCount)
+        }
+    }
+
+    @Test fun twoThumbsCommitThePendingProtectedLetterBeforeTheOtherKey() {
+        DelayedEditorReplayFixture("prefix ").use { f ->
+            f.restart(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            for (primaryFirst in listOf(true, false)) {
+                f.twoThumbs("a", "q", primaryFirst)
+                f.advance(200)
+            }
+            assertEquals("prefix aqaq", f.editor.text)
+            assertEquals(0, f.editor.readCount)
+            assertEquals(0, f.editor.submittedDeletes)
+        }
     }
 
     @Test fun cursorDragReusesItsWindowAndIgnoresOlderAcknowledgments() {

@@ -357,3 +357,18 @@ Evidence and the observation fallback receipt are retained in `work/gc-artifacts
 - NOT CHECKED: the complete release checklist, including clipboard eviction/clearing, the personal banking app, browser installation with Play Protect, protected fields, recovery/expiry, accessibility, wide layouts, and the update-card journey. A draft release page was opened in the phone browser, but no APK asset was observed there, so the browser-install check did not run.
 - RELEASE: the owner explicitly approved publishing with the remaining checks skipped. Version 1.7.1 was published as a pre-release on October 31, 2026, with the signed APK and checksum.
 - The original release keyboard and provider/model choices were restored, and the temporary host field was cleared. No existing clipboard or history was cleared. Evidence and the local observation fallback receipt are under `work/gc-artifacts/polish-provider-release-01a190ff/` and `outputs/handoffs/polish-provider-release-01a190ff.json`.
+
+## Typing refinement, 2026-11-29 (no device attached)
+
+Source changes after 1.9.0: space-before-letter order under overlapping thumbs, the letter hold strip (symbol under the finger, capital one cell away), the 123 page laid out on the letter positions, the visible and refusable sentence-start capital, no capital in identifier fields, A and L reaching into the empty ends of their row in Forgiving, and no key rebuild on a field focus. Contracts are in [Android development](android-development.md#keyboard-feel-settings).
+
+- AUTOMATED ONLY: the native suite passed. Removing the space flush, the edge reach and the rebuild skip made exactly their four regressions fail (`otherThumbTypesAfterThePendingSpaceAndNeverCancelsIt`, `aSentenceTypedWithOverlappingThumbsKeepsItsOrder`, `forgivingToleranceGivesTheEmptyEndsOfTheHomeRowToAAndL`, `focusingAFieldOfTheSameKindKeepsTheKeyViewsAndAnotherPageBuildsNewOnes`); restoring them passed.
+- Looked at, not measured: light and dark pictures of every page, the hold strip (centre and screen edge) and the capital state, drawn by Robolectric's native graphics from the real service view at 412dp. They show layout and colour, not a phone's rendering.
+- NOT CHECKED on any phone: every item of this change. No `adb` device was attached. Outstanding: fast two-thumb typing order in real apps; hold timing, strip position under a real thumb and the slide to the capital; the symbol replacement in X, Notes, Chrome and a password field; the capital shown at field start in apps that answer reads slowly or not at all; email, address and user-name fields; edge taps beside A and L; TalkBack actions "Type symbol" and "Type uppercase"; split layout on a tablet; key-press latency (no new timing was taken, and none is claimed).
+
+### Review follow-up, 2026-11-30
+
+Seven targeted regressions reproduced the review findings on `790e825`: protected-field replacement and stale cursor reports, holds with unknown cursor position, the default hold choice on wide keys, symbol alignment in a split layout, a late automatic Shift answer, and editor reads while the letter grid is hidden. The revised keyboard sends one character on release when it cannot safely replace a letter.
+
+- PASS: All seven regressions passed on the revised code. The full suite passed 670 Android unit tests. The debug and instrumentation APKs built; `apksigner verify`, `npm run verify`, and `npm run android:sync` passed.
+- NOT CHECKED: No Android device was connected. The instrumentation suite was built but not run. Touch and haptic latency, voice delivery, and typing feel on real hardware remain unmeasured.

@@ -16,7 +16,7 @@ const CATALOG = [
   model('anthropic/claude-haiku', 'Anthropic: Claude Haiku'),
   model('openai/gpt-4', 'OpenAI: GPT-4'),
   model('openai/gpt-4-batch', 'OpenAI: GPT-4 (batch)'),
-  model('poolside/laguna-xs-2.1:free', 'Poolside: Laguna XS', true),
+  model('google/gemma-4-26b-a4b-it:free', 'Google: Gemma 4 26B A4B', true),
 ];
 
 const values = (groups: ReturnType<typeof modelGroups>) =>
@@ -25,12 +25,12 @@ const values = (groups: ReturnType<typeof modelGroups>) =>
 describe('modelGroups', () => {
   it('sorts by name and groups by first letter', () => {
     const groups = modelGroups(CATALOG, '');
-    expect(groups.map((group) => group.label)).toEqual(['A', 'O', 'P', 'R']);
+    expect(groups.map((group) => group.label)).toEqual(['A', 'G', 'O', 'R']);
     expect(values(groups)).toEqual([
       'anthropic/claude-haiku',
+      'google/gemma-4-26b-a4b-it:free',
       'openai/gpt-4',
       'openai/gpt-4o',
-      'poolside/laguna-xs-2.1:free',
       'reka/flash-3',
     ]);
   });
@@ -40,7 +40,7 @@ describe('modelGroups', () => {
       group.options.map((option) => option.label),
     );
     expect(labels).not.toContain('OpenAI: GPT-4 (batch)');
-    expect(labels).toContain('Poolside: Laguna XS · free');
+    expect(labels).toContain('Google: Gemma 4 26B A4B · free');
   });
 
   it('matches the search against name and ID, ignoring case', () => {
@@ -51,7 +51,7 @@ describe('modelGroups', () => {
   });
 
   it('puts a pinned option first and removes its ID from the list', () => {
-    const pinned = { value: 'poolside/laguna-xs-2.1:free', label: 'Auto' };
+    const pinned = { value: 'google/gemma-4-26b-a4b-it:free', label: 'Auto' };
     const groups = modelGroups(CATALOG, '', { pinned });
     expect(groups[0]).toEqual({ options: [pinned] });
     expect(values(groups).filter((v) => v === pinned.value)).toHaveLength(1);

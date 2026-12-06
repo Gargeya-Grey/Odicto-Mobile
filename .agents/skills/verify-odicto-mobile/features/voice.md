@@ -29,6 +29,7 @@ Preconditions: a dedicated unlocked target, microphone permission, an eligible s
 - Set Spoken language to Hindi in Connections. In Raw, dictate a synthetic Hindi phrase, then repeat in AI with a synthetic instruction. Switch to Automatic and repeat with mixed Hindi/English speech. Record the actual transcripts separately from request-wiring tests; the hint does not guarantee script or code-switching accuracy. Verify Live still works independently of this setting.
 - Save a synthetic product name in Vocabulary hints and repeat Raw/AI dictation, observing actual spelling separately from request-wiring tests. Verify removing all hints still permits dictation.
 - For OpenAI Live, privately save a suitable key and select each offered model in turn. Dictate into an isolated host from both keyboard and overlay. Verify partial text, release/finalization without duplicate insertion, cancel, quick release, focus/selection changes, missing/removed key, network failure, and timeout with already typed words retained. Confirm no automatic provider retry. Compare Gemini Live after switching back. Missing credentials or physical hardware remain NOT CHECKED.
+- Lock the microphone and continue speaking through rapid partial updates with each Live model. Verify that delayed editor readback does not interrupt recording, and that a genuine cursor move or field switch stops insertion with Copy recovery. Repeat release during a burst; the final result must not overtake a pending partial update or duplicate text.
 
 ## Gotchas
 

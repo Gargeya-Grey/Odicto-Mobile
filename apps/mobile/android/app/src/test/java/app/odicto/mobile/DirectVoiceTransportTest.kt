@@ -10,6 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import okio.ByteString.Companion.encodeUtf8
 import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
 
 class DirectVoiceTransportTest {
     @Test fun deniedAccessDoesNotClaimTheApiKeyIsInvalid() {
@@ -39,6 +40,49 @@ class DirectVoiceTransportTest {
             assertEquals(1, events.count { it.optString("type") == "result" })
             assertEquals("Finished sentence", events.last().getString("text"))
         } finally { transport.cancel() }
+    }
+    @Test fun aTurnCompleteBeforeTheLastTranscriptionWaitsForTheFinalWordsAndInterimsAreTrimmed() {
+        val events = mutableListOf<JSONObject>()
+        lateinit var listener: WebSocketListener
+        val ws = object : WebSocket {
+            override fun request() = Request.Builder().url("https://generativelanguage.googleapis.com/").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val transport = DirectVoiceTransport(DirectVoiceConfig("live", liveKey = "test"), "op", 1, { events.add(it) },
+            socketFactory = WebSocket.Factory { _, callback -> listener = callback; ws })
+        try {
+            transport.open()
+            listener.onMessage(ws, "{\"setupComplete\":{}}")
+            listener.onMessage(ws, "{\"serverContent\":{\"interimInputTranscription\":{\"text\":\" Hello there \"}}}")
+            assertEquals("interim text is trimmed", "Hello there", events.last().getString("text"))
+            transport.finish()
+            listener.onMessage(ws, "{\"serverContent\":{\"turnComplete\":true}}")
+            assertFalse("an early turnComplete is not the result", events.any { it.optString("type") in setOf("result", "error") })
+            listener.onMessage(ws, "{\"serverContent\":{\"inputTranscription\":{\"text\":\"Hello there friend\"}}}")
+            assertEquals(1, events.count { it.optString("type") == "result" })
+            assertEquals("Hello there friend", events.last().getString("text"))
+            transport.finishLiveFallback()
+            assertEquals(1, events.count { it.optString("type") == "result" })
+        } finally { transport.cancel() }
+
+        // Silence: the early turnComplete still waits, and the timeout fallback reports that nothing was heard.
+        events.clear()
+        val silent = DirectVoiceTransport(DirectVoiceConfig("live", liveKey = "test"), "op", 2, { events.add(it) },
+            socketFactory = WebSocket.Factory { _, callback -> listener = callback; ws })
+        try {
+            silent.open()
+            listener.onMessage(ws, "{\"setupComplete\":{}}")
+            silent.finish()
+            listener.onMessage(ws, "{\"serverContent\":{\"turnComplete\":true}}")
+            assertFalse(events.any { it.optString("type") in setOf("result", "error") })
+            silent.finishLiveFallback()
+            assertEquals("No speech heard. Try again.", events.single { it.optString("type") == "error" }.getString("message"))
+            assertFalse(events.any { it.optString("type") == "result" })
+        } finally { silent.cancel() }
     }
     @Test fun aiSendsSelectionAndCustomPromptOnlyToAnswerProvider() {
         for (provider in listOf("gemini", "openrouter")) {
@@ -211,12 +255,13 @@ class DirectVoiceTransportTest {
             assertEquals(1, events.count { it.optString("type") == "result" })
         } finally { transport.cancel() }
     }
-    private fun runRequest(config: DirectVoiceConfig, responses: List<Pair<Int, String>>): Pair<List<Request>, List<JSONObject>> {
+    /** Replies in order; a code of [TIMEOUT] throws the way a call timeout does. */
+    private fun runRequest(config: DirectVoiceConfig, responses: List<Pair<Int, String>>, logs: MutableList<String>? = null): Pair<List<Request>, List<JSONObject>> {
         val requests = mutableListOf<Request>()
         val events = mutableListOf<JSONObject>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             requests.add(chain.request())
-            if (chain.request().url.host == "api.groq.com") {
+            if (chain.request().url.encodedPath == "/openai/v1/audio/transcriptions") {
                 val file = (chain.request().body as MultipartBody).parts.last()
                 assertTrue(file.headers!!["Content-Disposition"]!!.contains("filename=\"recording.flac\""))
                 assertEquals("audio/flac", file.body.contentType().toString())
@@ -228,10 +273,11 @@ class DirectVoiceTransportTest {
                 assertEquals(1600L, total)
             }
             val response = responses[requests.lastIndex]
+            if (response.first == TIMEOUT) throw java.io.InterruptedIOException("timeout")
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(response.first).message("test")
                 .body(response.second.toResponseBody("application/json".toMediaType())).build()
         }.build()
-        val transport = DirectVoiceTransport(config, "operation", 17, { events.add(it) }, client)
+        val transport = DirectVoiceTransport(config, "operation", 17, { events.add(it) }, client, log = { logs?.add(it) })
         transport.open()
         assertEquals("ready", events.first().getString("type"))
         assertTrue(transport.sendAudio(ByteArray(3200), 3200))
@@ -316,22 +362,37 @@ class DirectVoiceTransportTest {
     }
     @Test fun geminiFlashAndProThinkLowWhileFlashLiteAndOlderModelsKeepTheirDefault() {
         val reply = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}"
-        for ((model, level) in listOf("gemini-3.7-flash" to "low", "gemini-3.1-pro-preview" to "low", "" to null, "gemini-3.5-flash-lite" to null, "gemini-2.5-flash" to null)) {
+        for ((model, level) in listOf("gemini-3.7-flash" to "low", "gemini-3.1-pro-preview" to "low", "" to "low", "gemini-4-carbon" to "low",
+                "gemini-4-neon" to "low", "gemini-3.5-flash-lite" to null, "gemini-4-flash-lite" to null, "gemini-2.5-flash" to null)) {
             val (requests, _) = runRequest(DirectVoiceConfig("ai", "gemini", model, groqKey = "test", answerKey = "test"),
                 listOf(200 to "{\"text\":\"Say hi\"}", 200 to reply))
             val buffer = okio.Buffer(); requests[1].body!!.writeTo(buffer)
+            if (model.isEmpty()) assertTrue("blank uses the free-tier Flash", requests[1].url.encodedPath.endsWith("/models/gemini-3.8-flash:generateContent"))
             val config = JSONObject(buffer.readUtf8()).getJSONObject("generationConfig")
             assertEquals("model '$model'", level, config.optJSONObject("thinkingConfig")?.getString("thinkingLevel"))
             assertEquals(2048, config.getInt("maxOutputTokens"))
         }
     }
-    @Test fun freeOpenRouterDefaultKeepsItsReasoningDefault() {
-        val (requests, _) = runRequest(DirectVoiceConfig("ai", "openrouter", "openrouter/free", groqKey = "test", answerKey = "test"),
-            listOf(200 to "{\"text\":\"Say hi\"}", 200 to "{\"choices\":[{\"message\":{\"content\":\"Hi\"}}]}"))
-        val buffer = okio.Buffer(); requests[1].body!!.writeTo(buffer)
-        val body = JSONObject(buffer.readUtf8())
-        assertEquals("poolside/laguna-xs-2.1:free", body.getString("model"))
-        assertFalse(body.has("reasoning"))
+    @Test fun freeAndRetiredOpenRouterSlugsUseGemmaFourWithoutReasoning() {
+        for (chosen in listOf("openrouter/free", "poolside/laguna-xs-2.1", "poolside/laguna-xs-2.1:free")) {
+            val (requests, _) = runRequest(DirectVoiceConfig("ai", "openrouter", chosen, groqKey = "test", answerKey = "test"),
+                listOf(200 to "{\"text\":\"Say hi\"}", 200 to "{\"choices\":[{\"message\":{\"content\":\"Hi\"}}]}"))
+            val buffer = okio.Buffer(); requests[1].body!!.writeTo(buffer)
+            val body = JSONObject(buffer.readUtf8())
+            assertEquals(chosen, "google/gemma-4-26b-a4b-it:free", body.getString("model"))
+            assertFalse(body.has("reasoning"))
+        }
+        assertEquals("google/gemma-4-26b-a4b-it:free", DirectVoiceTransport.answerModel(true, ""))
+        assertEquals("gemini-3.8-flash", DirectVoiceTransport.answerModel(false, ""))
+        assertEquals("a chosen model is kept", "openai/gpt-5-mini", DirectVoiceTransport.answerModel(true, "openai/gpt-5-mini"))
+    }
+    @Test fun providerOptionsCoverGeminiFourAndGemmaFour() {
+        for (model in listOf("gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon", "gemini-3.1-pro-preview"))
+            assertEquals(model, "low", ProviderOptions.geminiThinking(model)?.getString("thinkingLevel"))
+        for (model in listOf("gemini-3.5-flash-lite", "gemini-4-flash-lite", "gemini-2.5-flash")) assertNull(model, ProviderOptions.geminiThinking(model))
+        for (model in listOf("google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it", "poolside/laguna-xs-2.1:free")) assertNull(model, ProviderOptions.openRouterReasoning(model))
+        val reasoning = ProviderOptions.openRouterReasoning("openai/gpt-5-mini")!!
+        assertEquals("low", reasoning.getString("effort")); assertTrue(reasoning.getBoolean("exclude"))
     }
     @Test fun cancelledAudioNeverReachesProvider() {
         val client = OkHttpClient.Builder().addInterceptor { throw AssertionError("Cancelled audio was sent") }.build()
@@ -348,4 +409,318 @@ class DirectVoiceTransportTest {
         assertEquals("SMART", setup.getJSONObject("inputAudioTranscription").getString("mode"))
         assertTrue(setup.getJSONObject("realtimeInputConfig").getJSONObject("automaticActivityDetection").getBoolean("disabled"))
     }
+
+    // ---- Groq request shape, formatting pass, Hinglish, warm-up ----
+
+    private fun formPart(request: Request, name: String): String? {
+        val part = (request.body as MultipartBody).parts.firstOrNull { it.headers!!["Content-Disposition"]!!.contains("name=\"$name\"") } ?: return null
+        val buffer = okio.Buffer(); part.body.writeTo(buffer); return buffer.readUtf8()
+    }
+    private fun jsonBody(request: Request): JSONObject { val buffer = okio.Buffer(); request.body!!.writeTo(buffer); return JSONObject(buffer.readUtf8()) }
+    private fun groqChat(content: String, finish: String = "stop") =
+        JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("finish_reason", finish).put("message", JSONObject().put("content", content)))).toString()
+
+    @Test fun groqTranscriptionAlwaysDecodesGreedily() {
+        for (mode in listOf("raw", "ai")) {
+            val responses = mutableListOf(200 to "{\"text\":\"Hello\"}")
+            if (mode == "ai") responses.add(200 to "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}")
+            val (requests, _) = runRequest(DirectVoiceConfig(mode, groqKey = "test", answerKey = "test"), responses)
+            assertEquals("0", formPart(requests.first(), "temperature"))
+            assertEquals("the full free-tier Whisper, not the pruned turbo", "whisper-large-v3", formPart(requests.first(), "model"))
+        }
+    }
+
+    @Test fun rawFormattingUsesGptOss120bWithLowReasoningOverTheSameKey() {
+        val timeouts = mutableListOf<Long>()
+        val requests = mutableListOf<Request>()
+        val events = mutableListOf<JSONObject>()
+        val replies = listOf("{\"text\":\"hello how are you doing today\"}", groqChat("Hello, how are you doing today?"))
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.add(chain.request()); timeouts.add(chain.call().timeout().timeoutNanos())
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2).code(200).message("ok")
+                .body(replies[requests.lastIndex].toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val logs = mutableListOf<String>()
+        val transport = DirectVoiceTransport(DirectVoiceConfig("raw", groqKey = "groq-test", groqSmartPunctuation = true), "op", 3, { events.add(it) }, client, log = { logs.add(it) })
+        transport.open(); transport.sendAudio(ByteArray(3200), 3200); transport.finish(); transport.cancel()
+        assertEquals(2, requests.size)
+        val chat = requests[1]
+        assertEquals("https://api.groq.com/openai/v1/chat/completions", chat.url.toString())
+        assertEquals("Bearer groq-test", chat.header("Authorization"))
+        assertEquals(5_500L, DirectVoiceTransport.FORMAT_TIMEOUT_MS)
+        assertEquals("a hard 5.5-second cap", TimeUnit.MILLISECONDS.toNanos(DirectVoiceTransport.FORMAT_TIMEOUT_MS), timeouts[1])
+        val body = jsonBody(chat)
+        assertEquals("openai/gpt-oss-120b", body.getString("model"))
+        assertEquals("low", body.getString("reasoning_effort"))
+        assertEquals(0, body.getInt("temperature"))
+        assertEquals("room for reasoning plus the text", 1024, body.getInt("max_tokens"))
+        val system = body.getJSONArray("messages").getJSONObject(0).getString("content")
+        assertEquals(DirectVoiceTransport.FORMAT_PROMPT, system)
+        assertTrue(body.getJSONArray("messages").getJSONObject(1).getString("content").contains("hello how are you doing today"))
+        assertEquals(listOf("ready", "final", "result"), events.map { it.getString("type") })
+        assertEquals("Hello, how are you doing today?", events.last().getString("text"))
+        assertEquals("history keeps what Whisper heard", "hello how are you doing today", events.last().getString("transcript"))
+        val punctuate = logs.single { it.startsWith("punctuate ") }
+        assertTrue(punctuate, punctuate.endsWith("outcome=ok"))
+        assertFalse("the log never carries the words", logs.any { it.contains("hello") || it.contains("Hello") })
+    }
+
+    @Test fun formatMaxTokensLeavesReasoningHeadroomWithinTheCap() {
+        assertEquals(1024, DirectVoiceTransport.formatMaxTokens("hi"))
+        assertEquals(1024, DirectVoiceTransport.formatMaxTokens("x".repeat(256)))
+        assertEquals(1112, DirectVoiceTransport.formatMaxTokens("x".repeat(300)))
+        assertEquals(2048, DirectVoiceTransport.formatMaxTokens("x".repeat(5_000)))
+    }
+
+    @Test fun anyFormattingProblemFallsBackToTheWhisperTranscript() {
+        val heard = "so the plan is we ship on monday"
+        val long = "x".repeat(heard.length * 2 + 41)
+        // Each case: the reply, and the outcome the content-free debug log must name.
+        val cases = listOf(
+            "server error" to ((500 to "{}") to "http_500"),
+            "retired model" to ((404 to "{}") to "http_404"),
+            "rate limit" to ((429 to "{}") to "http_429"),
+            "bad request" to ((400 to "{}") to "http_400"),
+            "timeout" to ((TIMEOUT to "") to "InterruptedIOException"),
+            "truncated" to ((200 to groqChat("So the plan is we ship", finish = "length")) to "truncated"),
+            "blank" to ((200 to groqChat("   ")) to "empty"),
+            "hallucinated length" to ((200 to groqChat(long)) to "unfaithful"),
+            "an answer instead of the words" to ((200 to groqChat("Sounds great! Monday works for everyone.")) to "unfaithful"),
+            "not JSON" to ((200 to "<html>") to "JSONException"),
+        )
+        for ((name, case) in cases) {
+            val (reply, outcome) = case
+            val logs = mutableListOf<String>()
+            val (requests, events) = runRequest(DirectVoiceConfig("raw", groqKey = "test", groqSmartPunctuation = true), listOf(200 to "{\"text\":\"$heard\"}", reply), logs)
+            assertEquals("$name: one formatting call, never retried or cascaded", 2, requests.size)
+            assertFalse(name, events.any { it.optString("type") == "error" })
+            assertEquals(name, heard, events.last().getString("text"))
+            assertEquals(name, "result", events.last().getString("type"))
+            val punctuate = logs.single { it.startsWith("punctuate ") }
+            assertTrue("$name: $punctuate", punctuate.endsWith("outcome=$outcome"))
+            assertFalse("$name: the log never carries the words", logs.any { it.contains("plan") || it.contains("monday") })
+        }
+    }
+
+    @Test fun formattingIsSkippedWhenOffOrForASingleWord() {
+        val (off, _) = runRequest(DirectVoiceConfig("raw", groqKey = "test", groqSmartPunctuation = false), listOf(200 to "{\"text\":\"hello there friend\"}"))
+        assertEquals(1, off.size)
+        val (single, events) = runRequest(DirectVoiceConfig("raw", groqKey = "test", groqSmartPunctuation = true), listOf(200 to "{\"text\":\"Hello.\"}"))
+        assertEquals(1, single.size)
+        assertEquals("Hello.", events.last().getString("text"))
+        val (ai, _) = runRequest(DirectVoiceConfig("ai", groqKey = "test", answerKey = "test", groqSmartPunctuation = true),
+            listOf(200 to "{\"text\":\"write a greeting please\"}", 200 to "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}"))
+        assertEquals("AI mode never runs the formatting pass", listOf("api.groq.com", "generativelanguage.googleapis.com"), ai.map { it.url.host })
+        assertTrue(DirectVoiceTransport.worthFormatting("मैं", hinglish = true))
+        assertFalse(DirectVoiceTransport.worthFormatting("मैं", hinglish = false))
+    }
+
+    @Test fun hinglishRawKeepsHindiLanguageSendsNoEnglishPromptAndNeverReturnsDevanagari() {
+        val (requests, events) = runRequest(DirectVoiceConfig("raw", groqKey = "test", spokenLanguage = "hi", hinglishOutput = true),
+            listOf(200 to "{\"text\":\"मैं ठीक हूँ, और तुम?\"}"))
+        assertEquals("language=hi keeps Whisper transcribing Hindi, never translating it", "hi", formPart(requests.single(), "language"))
+        assertNull("no English style sentence in Whisper's prompt", formPart(requests.single(), "prompt"))
+        assertEquals("Main theek hoon, aur tum?", events.last().getString("text"))
+        assertEquals("Main theek hoon, aur tum?", events.first { it.getString("type") == "final" }.getString("text"))
+        val (english, _) = runRequest(DirectVoiceConfig("raw", groqKey = "test", spokenLanguage = "en", hinglishOutput = true), listOf(200 to "{\"text\":\"Hi\"}"))
+        assertNull("language=en would translate Hindi speech into English", formPart(english.single(), "language"))
+        assertNull(formPart(english.single(), "prompt"))
+        val (vocabulary, _) = runRequest(DirectVoiceConfig("raw", groqKey = "test", hinglishOutput = true, vocabularyHints = listOf("Odicto")), listOf(200 to "{\"text\":\"Hi\"}"))
+        assertEquals("only the user's vocabulary is sent", "Odicto", formPart(vocabulary.single(), "prompt"))
+        val (plain, _) = runRequest(DirectVoiceConfig("raw", groqKey = "test", spokenLanguage = "en"), listOf(200 to "{\"text\":\"Hi\"}"))
+        assertEquals("without Hinglish the chosen language is sent", "en", formPart(plain.single(), "language"))
+    }
+
+    @Test fun hinglishFormattingAsksForLatinAndStillTransliteratesWhatComesBack() {
+        val (requests, events) = runRequest(DirectVoiceConfig("raw", groqKey = "test", hinglishOutput = true, groqSmartPunctuation = true),
+            listOf(200 to "{\"text\":\"मुझे यह meeting कल चाहिए\"}", 200 to groqChat("मुझे यह meeting कल चाहिए।")))
+        val system = jsonBody(requests[1]).getJSONArray("messages").getJSONObject(0).getString("content")
+        assertTrue(system.endsWith(DirectVoiceTransport.FORMAT_HINGLISH_RULE))
+        assertTrue(DirectVoiceTransport.FORMAT_HINGLISH_RULE.contains("NEVER translate"))
+        assertEquals("Mujhe yeh meeting kal chahiye.", events.last().getString("text"))
+        val (_, romanized) = runRequest(DirectVoiceConfig("raw", groqKey = "test", hinglishOutput = true, groqSmartPunctuation = true),
+            listOf(200 to "{\"text\":\"मुझे यह meeting कल चाहिए\"}", 200 to groqChat("Mujhe yeh meeting kal chahiye.")))
+        assertEquals("a Hinglish reply from the model is used", "Mujhe yeh meeting kal chahiye.", romanized.last().getString("text"))
+        val (_, translated) = runRequest(DirectVoiceConfig("raw", groqKey = "test", hinglishOutput = true, groqSmartPunctuation = true),
+            listOf(200 to "{\"text\":\"मुझे यह meeting कल चाहिए\"}", 200 to groqChat("I need this meeting tomorrow.")))
+        assertEquals("an English translation fails the guard", "Mujhe yeh meeting kal chahiye", translated.last().getString("text"))
+        val (_, fallback) = runRequest(DirectVoiceConfig("raw", groqKey = "test", hinglishOutput = true, groqSmartPunctuation = true),
+            listOf(200 to "{\"text\":\"मुझे यह meeting कल चाहिए\"}", 500 to "{}"))
+        assertEquals("the fallback is transliterated too", "Mujhe yeh meeting kal chahiye", fallback.last().getString("text"))
+    }
+
+    @Test fun whisperPromptIsOnlyTheVocabularyAndHinglishNeverForcesEnglish() {
+        assertEquals("", DirectVoiceTransport.whisperPrompt(emptyList()))
+        assertEquals("Odicto, Gargeya", DirectVoiceTransport.whisperPrompt(listOf("Odicto", "Gargeya")))
+        for (hints in listOf(emptyList(), listOf("नमस्ते", "Odicto"), listOf("y".repeat(150))))
+            assertTrue(DirectVoiceTransport.whisperPrompt(hints).toByteArray(Charsets.UTF_8).size <= 224)
+        assertNull(DirectVoiceTransport.whisperLanguage("", true))
+        assertNull(DirectVoiceTransport.whisperLanguage("", false))
+        assertEquals("hi", DirectVoiceTransport.whisperLanguage("hi", true))
+        assertEquals("hi", DirectVoiceTransport.whisperLanguage("hi", false))
+        assertNull(DirectVoiceTransport.whisperLanguage("en", true))
+        assertEquals("en", DirectVoiceTransport.whisperLanguage("en", false))
+    }
+
+    @Test fun hinglishAiModeAddsTheRuleButSendsTheOriginalWordsToTheAnswerModel() {
+        for (provider in listOf("gemini", "openrouter")) {
+            val reply = if (provider == "gemini") "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Theek hai\"}]}}]}"
+                else "{\"choices\":[{\"message\":{\"content\":\"Theek hai\"}}]}"
+            val (requests, events) = runRequest(DirectVoiceConfig("ai", provider, "test-model", groqKey = "test", answerKey = "test", hinglishOutput = true),
+                listOf(200 to "{\"text\":\"एक जवाब लिखो\"}", 200 to reply))
+            val body = jsonBody(requests[1])
+            val system = if (provider == "gemini") body.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text")
+                else body.getJSONArray("messages").getJSONObject(0).getString("content")
+            val user = if (provider == "gemini") body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
+                else body.getJSONArray("messages").getJSONObject(1).getString("content")
+            assertTrue(system.endsWith(DirectVoiceTransport.HINGLISH_ANSWER_RULE))
+            assertEquals("एक जवाब लिखो", user)
+            assertFalse(HinglishTransliterator.containsDevanagari(events.first { it.getString("type") == "final" }.getString("text")))
+            assertEquals("Theek hai", events.last().getString("text"))
+        }
+        val (requests, _) = runRequest(DirectVoiceConfig("ai", groqKey = "test", answerKey = "test"),
+            listOf(200 to "{\"text\":\"Write\"}", 200 to "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}"))
+        assertFalse(jsonBody(requests[1]).toString().contains("Hinglish"))
+    }
+
+    @Test fun geminiLiveSendsVocabularyAndKeepsLanguageCodesAutomatic() {
+        val transcription = DirectVoiceTransport.liveSetup("gemini-3.5-transcribe-live", listOf("Odicto", " Gargeya ", "odicto"))
+            .getJSONObject("setup").getJSONObject("inputAudioTranscription")
+        assertEquals("SMART", transcription.getString("mode"))
+        assertEquals(0, transcription.getJSONArray("languageCodes").length())
+        assertEquals(listOf("Odicto", "Gargeya"), (0 until transcription.getJSONArray("customVocabulary").length()).map { transcription.getJSONArray("customVocabulary").getString(it) })
+        assertFalse(DirectVoiceTransport.liveSetup("gemini-3.5-transcribe-live").getJSONObject("setup").getJSONObject("inputAudioTranscription").has("customVocabulary"))
+        val sent = mutableListOf<String>()
+        lateinit var listener: WebSocketListener
+        val ws = object : WebSocket {
+            override fun request() = Request.Builder().url("https://generativelanguage.googleapis.com/").build()
+            override fun queueSize() = 0L
+            override fun send(text: String): Boolean { sent.add(text); return true }
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val transport = DirectVoiceTransport(DirectVoiceConfig("live", liveKey = "test", vocabularyHints = listOf("Odicto")), "op", 1, {},
+            socketFactory = WebSocket.Factory { request, callback -> listener = callback; ws })
+        try {
+            transport.open()
+            listener.onOpen(ws, Response.Builder().request(ws.request()).protocol(Protocol.HTTP_1_1).code(101).message("test").build())
+            assertTrue(JSONObject(sent.first()).getJSONObject("setup").getJSONObject("inputAudioTranscription").getJSONArray("customVocabulary").toString().contains("Odicto"))
+        } finally { transport.cancel() }
+    }
+
+    @Test fun hinglishGeminiLiveTransliteratesInterimAndFinalAsOneText() {
+        val events = mutableListOf<JSONObject>()
+        lateinit var listener: WebSocketListener
+        val ws = object : WebSocket {
+            override fun request() = Request.Builder().url("https://generativelanguage.googleapis.com/").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val transport = DirectVoiceTransport(DirectVoiceConfig("live", liveKey = "test", hinglishOutput = true), "op", 1, { events.add(it) },
+            socketFactory = WebSocket.Factory { _, callback -> listener = callback; ws })
+        try {
+            transport.open()
+            listener.onMessage(ws, "{\"setupComplete\":{}}")
+            listener.onMessage(ws, "{\"serverContent\":{\"interimInputTranscription\":{\"text\":\"मैं ठीक\"}}}")
+            assertEquals("Main theek", events.last().getString("text"))
+            listener.onMessage(ws, "{\"serverContent\":{\"inputTranscription\":{\"text\":\"मैं ठीक हूँ\"}}}")
+            assertEquals("Main theek hoon", events.last().getString("text"))
+            listener.onMessage(ws, "{\"serverContent\":{\"interimInputTranscription\":{\"text\":\"और तुम\"}}}")
+            assertEquals("a continuing segment is not capitalized", "aur tum", events.last().getString("text"))
+            listener.onMessage(ws, "{\"serverContent\":{\"inputTranscription\":{\"text\":\"और तुम?\"}}}")
+            transport.finish()
+            listener.onMessage(ws, "{\"serverContent\":{\"turnComplete\":true}}")
+            assertEquals("result", events.last().getString("type"))
+            assertEquals("Main theek hoon aur tum?", events.last().getString("text"))
+            assertFalse(events.any { HinglishTransliterator.containsDevanagari(it.optString("text")) })
+        } finally { transport.cancel() }
+    }
+
+    @Test fun hinglishOpenAiLivePromptsForLatinAndTransliteratesDeltasAndFinal() {
+        val sent = mutableListOf<JSONObject>()
+        val events = mutableListOf<JSONObject>()
+        lateinit var listener: WebSocketListener
+        lateinit var original: Request
+        val ws = object : WebSocket {
+            override fun request() = original
+            override fun queueSize() = 0L
+            override fun send(text: String): Boolean { sent.add(JSONObject(text)); return true }
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val transport = DirectVoiceTransport(DirectVoiceConfig("live", liveProvider = "openai", liveKey = "openai-test", hinglishOutput = true,
+            vocabularyHints = listOf("Odicto")), "op", 7, { events.add(it) },
+            socketFactory = WebSocket.Factory { request, callback -> original = request; listener = callback; ws })
+        try {
+            transport.open()
+            listener.onOpen(ws, Response.Builder().request(original).protocol(Protocol.HTTP_1_1).code(101).message("test").build())
+            val prompt = sent.single().getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").getString("prompt")
+            assertTrue(prompt.startsWith(OpenAiLiveSession.HINGLISH_PROMPT))
+            assertTrue(prompt.contains("Odicto"))
+            listener.onMessage(ws, "{\"type\":\"session.updated\"}")
+            assertTrue(transport.sendAudio(ByteArray(3200), 3200))
+            listener.onMessage(ws, "{\"type\":\"conversation.item.input_audio_transcription.delta\",\"item_id\":\"a\",\"delta\":\"मैं ठी\"}")
+            listener.onMessage(ws, "{\"type\":\"conversation.item.input_audio_transcription.delta\",\"item_id\":\"a\",\"delta\":\"क हूँ\"}")
+            assertEquals("deltas are joined before converting", "Main theek hoon", events.last().getString("text"))
+            transport.finish()
+            listener.onMessage(ws, "{\"type\":\"input_audio_buffer.committed\",\"item_id\":\"a\"}")
+            listener.onMessage(ws, "{\"type\":\"conversation.item.input_audio_transcription.completed\",\"item_id\":\"a\",\"transcript\":\"मैं ठीक हूँ।\"}")
+            assertEquals("result", events.last().getString("type"))
+            assertEquals("Main theek hoon.", events.last().getString("text"))
+            assertEquals("Main theek hoon.", events.last().getString("transcript"))
+        } finally { transport.cancel() }
+        assertEquals("", OpenAiLiveSession.prompt(false, listOf("Odicto")))
+        assertFalse(OpenAiLiveSession.setup("m").getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").has("prompt"))
+    }
+
+    @Test fun startingARecordingWarmsOnlyTheProvidersThatModeWillCall() {
+        val cases = listOf(
+            DirectVoiceConfig("raw", groqKey = "test") to listOf(ConnectionPrewarmer.GROQ),
+            DirectVoiceConfig("ai", groqKey = "test", answerKey = "test") to listOf(ConnectionPrewarmer.GROQ, ConnectionPrewarmer.GEMINI),
+            DirectVoiceConfig("ai", "openrouter", "m", groqKey = "test", answerKey = "test") to listOf(ConnectionPrewarmer.GROQ, ConnectionPrewarmer.OPENROUTER),
+        )
+        for ((config, expected) in cases) {
+            val warmed = mutableListOf<List<String>>()
+            val transport = DirectVoiceTransport(config, "op", 1, {}, OkHttpClient(), prewarm = { warmed.add(it) })
+            transport.open(); transport.cancel()
+            assertEquals(config.mode + "/" + config.provider, listOf(expected), warmed)
+        }
+        val warmed = mutableListOf<List<String>>()
+        val invalid = DirectVoiceTransport(DirectVoiceConfig("raw"), "op", 1, {}, OkHttpClient(), prewarm = { warmed.add(it) })
+        try { invalid.open(); fail("Missing key accepted") } catch (_: VoiceConfigurationException) {} finally { invalid.cancel() }
+        val ws = object : WebSocket {
+            override fun request() = Request.Builder().url("https://generativelanguage.googleapis.com/").build()
+            override fun queueSize() = 0L
+            override fun send(text: String) = true
+            override fun send(bytes: okio.ByteString) = true
+            override fun close(code: Int, reason: String?) = true
+            override fun cancel() {}
+        }
+        val live = DirectVoiceTransport(DirectVoiceConfig("live", liveKey = "test"), "op", 1, {}, OkHttpClient(), WebSocket.Factory { _, _ -> ws }, prewarm = { warmed.add(it) })
+        live.open(); live.cancel()
+        assertTrue("no warm-up for a rejected config or Live (its socket opens at once)", warmed.isEmpty())
+        val throwing = DirectVoiceTransport(DirectVoiceConfig("raw", groqKey = "test"), "op", 1, {}, OkHttpClient(), prewarm = { throw IllegalStateException() })
+        throwing.open(); throwing.cancel()
+    }
+
+    @Test fun faithfulnessGuardAcceptsFormattingAndRejectsAnswers() {
+        assertTrue(DirectVoiceTransport.faithful("um so i i think we should go", "So I think we should go."))
+        assertTrue(DirectVoiceTransport.faithful("hi", "Hi."))
+        assertTrue(DirectVoiceTransport.faithful("what's up", "What's up?"))
+        assertFalse("2-word conversational answer is rejected", DirectVoiceTransport.faithful("what's up", "Not much, how about you?"))
+        assertFalse(DirectVoiceTransport.faithful("what is the capital of france", "Paris is the capital."))
+        assertFalse(DirectVoiceTransport.faithful("hello there", "hello there " + "and more ".repeat(10)))
+        assertTrue("Devanagari words may come back in Latin", DirectVoiceTransport.faithful("मुझे यह meeting कल चाहिए", "Mujhe yeh meeting kal chahiye."))
+        assertTrue("natural Hinglish spelling variations pass", DirectVoiceTransport.faithful("मैं कल आऊंगा", "Main kal aaunga."))
+        assertFalse("English translation of Hindi is rejected", DirectVoiceTransport.faithful("मैं कल आऊंगा", "I will come tomorrow."))
+        assertFalse("chatbot reply to Hindi is rejected", DirectVoiceTransport.faithful("क्या हाल है", "I am doing great, thank you!"))
+        assertEquals("Hello.", DirectVoiceTransport.cleanFormatted("<transcript>\n\"Hello.\"\n</transcript>"))
+    }
+
+    private companion object { const val TIMEOUT = -1 }
 }

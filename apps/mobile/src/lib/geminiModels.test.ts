@@ -8,18 +8,28 @@ describe('Gemini model picker', () => {
   it('offers the newest text models and the existing default by name', () => {
     expect(options()).toEqual(
       expect.arrayContaining([
-        { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+        { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+        { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
         { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
         { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
       ]),
     );
-    expect(geminiModelLabel('')).toBe('Gemini 3.5 Flash-Lite');
-    expect(geminiModelLabel('gemini-4-argon')).toBe('Gemini 4 Argon');
+    expect(geminiModelLabel('')).toBe('Gemini 3.8 Flash');
+    expect(geminiModelLabel('gemini-4-carbon')).toBe('Gemini 4 Carbon');
+  });
+
+  it('no longer bundles the retired Gemini 4 Argon but keeps it visible when saved', () => {
+    expect(options('argon')).toEqual([]);
+    expect(geminiModelLabel('gemini-4-argon')).toBe('gemini-4-argon');
+    expect(options('', 'gemini-4-argon')).toContainEqual({
+      value: 'gemini-4-argon',
+      label: 'gemini-4-argon',
+    });
   });
 
   it('filters by model name or ID without case sensitivity', () => {
-    expect(options('ARGON')).toEqual([
-      { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+    expect(options('CARBON')).toEqual([
+      { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
     ]);
     expect(options('3.8-flash')).toEqual([
       { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
@@ -45,8 +55,8 @@ describe('Gemini model picker', () => {
       value: 'gemini-9.1-preview',
       label: 'Use “gemini-9.1-preview”',
     });
-    expect(options('gemini-4-argon')).toEqual([
-      { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+    expect(options('gemini-4-carbon')).toEqual([
+      { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
     ]);
     expect(options('gemini-custom-preview', 'gemini-custom-preview')).toEqual([
       { value: 'gemini-custom-preview', label: 'gemini-custom-preview' },
@@ -57,7 +67,7 @@ describe('Gemini model picker', () => {
 
   it('shows Google candidates without adding absent bundled models', () => {
     const google = [
-      { id: 'gemini-4-argon', name: 'Gemini 4 Argon from Google' },
+      { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon from Google' },
       { id: 'gemini-paid-preview', name: 'Gemini Paid Preview' },
       { id: 'gemini-paid-preview', name: 'Duplicate' },
     ];
@@ -66,13 +76,13 @@ describe('Gemini model picker', () => {
     expect(groups[0]).toEqual({
       label: 'From Google',
       options: [
-        { value: 'gemini-4-argon', label: 'Gemini 4 Argon from Google' },
+        { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon from Google' },
         { value: 'gemini-paid-preview', label: 'Gemini Paid Preview' },
       ],
     });
     expect(all).toContainEqual({
-      value: 'gemini-4-argon',
-      label: 'Gemini 4 Argon from Google',
+      value: 'gemini-4-carbon',
+      label: 'Gemini 4 Carbon from Google',
     });
     expect(all).toContainEqual({
       value: 'gemini-paid-preview',
@@ -96,7 +106,7 @@ describe('Gemini model picker', () => {
   it('sorts all live models by numeric version, including future versions', () => {
     const ids = [
       'gemini-3.1-pro',
-      'gemini-4-argon',
+      'gemini-4-carbon',
       'gemini-3.5-flash-lite',
       'gemini-10-pro',
       'gemini-3.6-flash',
@@ -106,14 +116,14 @@ describe('Gemini model picker', () => {
       'gemini-unknown',
     ];
     const google = ids.map((id) => ({ id, name: `Model ${id}` }));
-    const ordered = geminiModelGroups('', 'gemini-4-argon', google).flatMap(
+    const ordered = geminiModelGroups('', 'gemini-4-carbon', google).flatMap(
       (group) => group.options.map((option) => option.value),
     );
     expect(ordered).toEqual([
       'gemini-10-pro',
       'gemini-5-flash',
       'gemini-4.1-flash',
-      'gemini-4-argon',
+      'gemini-4-carbon',
       'gemini-3.8-flash',
       'gemini-3.6-flash',
       'gemini-3.5-flash-lite',
@@ -157,17 +167,17 @@ describe('Gemini model picker', () => {
 
   it('keeps the current bundled or custom model if Google did not return it', () => {
     const google = [{ id: 'gemini-3.8-flash', name: 'Google Flash' }];
-    expect(geminiModelGroups('', 'gemini-4-argon', google)).toContainEqual({
+    expect(geminiModelGroups('', 'gemini-4-carbon', google)).toContainEqual({
       label: 'Current model',
-      options: [{ value: 'gemini-4-argon', label: 'Gemini 4 Argon' }],
+      options: [{ value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' }],
     });
-    expect(geminiModelLabel('gemini-4-argon', google)).toBe('Gemini 4 Argon');
-    expect(geminiModelGroups('argon', 'gemini-4-argon', google)).toContainEqual(
-      {
-        label: 'Current model',
-        options: [{ value: 'gemini-4-argon', label: 'Gemini 4 Argon' }],
-      },
-    );
+    expect(geminiModelLabel('gemini-4-carbon', google)).toBe('Gemini 4 Carbon');
+    expect(
+      geminiModelGroups('carbon', 'gemini-4-carbon', google),
+    ).toContainEqual({
+      label: 'Current model',
+      options: [{ value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' }],
+    });
     expect(geminiModelGroups('', 'gemini-custom', google)).toContainEqual({
       label: 'Current model',
       options: [{ value: 'gemini-custom', label: 'gemini-custom' }],
@@ -180,15 +190,16 @@ describe('Gemini model picker', () => {
       (group) => group.options,
     );
     expect(all).toContainEqual({
-      value: 'gemini-4-argon',
-      label: 'Gemini 4 Argon',
+      value: 'gemini-4-carbon',
+      label: 'Gemini 4 Carbon',
     });
     expect(all).toContainEqual({
       value: 'gemini-3.5-flash-lite',
       label: 'Gemini 3.5 Flash-Lite',
     });
     expect(all.map((item) => item.value)).toEqual([
-      'gemini-4-argon',
+      'gemini-4-neon',
+      'gemini-4-carbon',
       'gemini-3.8-flash',
       'gemini-3.6-flash',
       'gemini-3.5-flash-lite',

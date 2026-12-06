@@ -6,7 +6,7 @@ export type PolishModels = Partial<Record<PolishProvider, string>>;
 
 const DEFAULT_MODELS: Record<PolishProvider, string> = {
   gemini: DEFAULT_GEMINI_MODEL,
-  openrouter: 'poolside/laguna-xs-2.1',
+  openrouter: 'google/gemma-4-26b-a4b-it:free',
 };
 
 export function switchPolishProvider(

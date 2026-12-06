@@ -51,6 +51,26 @@ object EditorPolicy {
         info != null && manualPermits(info) && !ownEditor(info) &&
             (info.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
 
+    /**
+     * A capital at the start of a sentence belongs in prose, not in an identifier. An email address,
+     * a web address or a filter never gets one. Neither does a field that asks for no suggestions
+     * (the usual mark of a user name or a code), unless it asks for capitals itself or is a search box.
+     */
+    fun autoCapPermits(info: EditorInfo?): Boolean {
+        if (info == null || !typingAssistPermits(info)) return false
+        val type = info.inputType
+        when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_FILTER -> return false
+        }
+        val asksForCapitals = type and (InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+            InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0
+        val search = (info.imeOptions and EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH
+        return type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 || asksForCapitals || search
+    }
+
     /** Spelling is opt-in prose/search assistance, never an edit to an identifier or protected field. */
     fun autocorrectPermits(info: EditorInfo?): Boolean {
         if (!typingAssistPermits(info) || info == null) return false
@@ -67,6 +87,15 @@ object EditorPolicy {
             InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
         )
     }
+
+    /**
+     * Glide (swipe) typing writes whole dictionary words and reads the character before them, so it
+     * follows the spelling rule exactly: prose and search fields only. Never a password, number,
+     * phone, email, web address, filter, name or address field, a field that asks not to learn from
+     * typing, Odicto's own fields, or a field that asks for no suggestions unless it is a search box.
+     * The keyboard adds the rest: the letters page only, the user's switch, and no voice or Polish work.
+     */
+    fun glidePermits(info: EditorInfo?): Boolean = autocorrectPermits(info)
 
     /** Emoji and clipboard both write text, so they are refused wherever voice is. */
     fun clipboardPermits(info: EditorInfo?): Boolean = permits(info)

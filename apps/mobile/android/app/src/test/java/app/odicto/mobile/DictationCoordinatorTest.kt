@@ -4,6 +4,8 @@ import app.odicto.mobile.dictation.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 class DictationCoordinatorTest {
     private fun target(
@@ -14,6 +16,7 @@ class DictationCoordinatorTest {
         end: () -> Unit = {},
         connection: () -> Any = { Unit },
         generation: () -> Long = { 0 },
+        ready: suspend () -> Boolean = { true },
     ) = object : DictationTarget {
         override val id = DictationTarget.IME
         override val identity get() = connection()
@@ -22,7 +25,53 @@ class DictationCoordinatorTest {
         override fun insert(text: String) = paste(text)
         override fun beginLive() = beginLive()
         override fun writeLive(text: String, finish: Boolean) = write(text, finish)
+        override suspend fun awaitLiveReady() = ready()
         override fun endLive() = end()
+    }
+
+    @Test fun burstWaitsForOwnWriteReadbackWithoutRepeatingWrites() = runBlocking {
+        val writer = LiveInsertion(AiSelection(0, 0, ""))
+        var hostText = ""
+        var hostCursor = 0
+        var pending = ""
+        val writes = mutableListOf<String>()
+        DictationCoordinator.registerTarget(target(beginLive = { true }, write = { text, _ ->
+            writer.update(AiSelection(hostCursor, hostCursor, ""), hostText, text) {
+                pending = it; writes.add(it); true
+            }
+        }, ready = {
+            if (!writer.ready(AiSelection(hostCursor, hostCursor, ""), hostText)) {
+                yield()
+                hostText = pending; hostCursor = pending.length
+            }
+            writer.ready(AiSelection(hostCursor, hostCursor, ""), hostText)
+        }))
+        val session = DictationCoordinator.editorReady()
+        assertTrue(DictationCoordinator.start(session, operationId = "burst"))
+        assertTrue(DictationCoordinator.beginLive())
+        for (text in listOf("H", "Hello", "Hello world")) {
+            assertTrue(DictationCoordinator.awaitLiveReady(session, "burst"))
+            assertTrue(DictationCoordinator.stream(session, text, "burst"))
+        }
+        assertTrue(DictationCoordinator.awaitLiveReady(session, "burst"))
+        DictationCoordinator.process(session, "burst")
+        assertEquals(DeliveryOutcome.ACCEPTED_UNVERIFIED, DictationCoordinator.deliver(session, "Hello world", "burst"))
+        assertEquals(listOf("H", "Hello", "Hello world"), writes)
+        assertEquals("Hello world", hostText)
+    }
+
+    @Test fun focusChangeWhileAwaitingReadbackRejectsThePendingWrite() = runBlocking {
+        DictationCoordinator.registerTarget(target(beginLive = { true }, ready = {
+            yield()
+            DictationCoordinator.editorClosed()
+            DictationCoordinator.editorReady()
+            true
+        }, write = { _, _ -> fail("Changed editor must not receive a write"); true }))
+        val session = DictationCoordinator.editorReady()
+        assertTrue(DictationCoordinator.start(session, operationId = "focus"))
+        assertTrue(DictationCoordinator.beginLive())
+        assertFalse(DictationCoordinator.awaitLiveReady(session, "focus"))
+        assertFalse(DictationCoordinator.stream(session, "late", "focus"))
     }
 
     @Test fun liveUpdatesUseOriginalEditorAndFinishWithoutOrdinaryPaste() {

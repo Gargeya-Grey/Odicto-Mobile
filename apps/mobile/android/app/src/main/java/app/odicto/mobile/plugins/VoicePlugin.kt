@@ -22,8 +22,54 @@ class VoicePlugin : Plugin() {
     private val openRouterClient by lazy { HttpClients.shared.newBuilder().callTimeout(15, TimeUnit.SECONDS).build() }
     override fun load() {
         VoicePreferences.initialize(context)
+        PersonalDictionary.initialize(context)
         VoiceOverlayController.sync(context, scope)
     }
+
+    /**
+     * The personal dictionary for the settings screen, newest first. It stays on the device: these calls read and
+     * change the local file only, and never log a word or send one anywhere.
+     */
+    private suspend fun awaitDictionary() {
+        PersonalDictionary.initialize(context)
+        // A first call waits for the saved file, so a list or change never works on an empty copy.
+        withTimeoutOrNull(DICTIONARY_LOAD_MS) { PersonalDictionary.ready.first { it } }
+    }
+    private fun newestFirst(): JSObject = JSObject().put("words", JSArray(PersonalDictionary.words.value.asReversed()))
+    @PluginMethod fun personalWords(call: PluginCall) { scope.launch {
+        try { awaitDictionary(); call.resolve(newestFirst()) }
+        catch (_: Exception) { call.reject("Could not read your dictionary") }
+    } }
+    @PluginMethod fun addPersonalWord(call: PluginCall) {
+        val word = call.getString("word")?.trim().orEmpty()
+        if (word.isEmpty()) { call.reject("Enter a word"); return }
+        if (PersonalDictionary.normalize(word) == null) { call.reject("Enter a single word using letters only (2 to 32)"); return }
+        scope.launch {
+            try {
+                awaitDictionary()
+                PersonalDictionary.add(context, word)
+                call.resolve(newestFirst())
+            } catch (_: Exception) { call.reject("Could not save the word") }
+        }
+    }
+    @PluginMethod fun removePersonalWord(call: PluginCall) {
+        val word = call.getString("word")?.trim().orEmpty()
+        if (word.isEmpty()) { call.reject("Choose a word to remove"); return }
+        scope.launch {
+            try {
+                awaitDictionary()
+                PersonalDictionary.remove(context, word)
+                call.resolve(newestFirst())
+            } catch (_: Exception) { call.reject("Could not remove the word") }
+        }
+    }
+    @PluginMethod fun clearPersonalWords(call: PluginCall) { scope.launch {
+        try {
+            awaitDictionary()
+            PersonalDictionary.clear(context)
+            call.resolve(newestFirst())
+        } catch (_: Exception) { call.reject("Could not clear your dictionary") }
+    } }
     @PluginMethod fun feedback(call: PluginCall) {
         val host = activity ?: return call.reject("Odicto is not in the foreground")
         host.runOnUiThread { Haptics.tap(context, VoicePreferences.levelOf(VoicePreferences.state.value)); call.resolve() }
@@ -35,8 +81,8 @@ class VoicePlugin : Plugin() {
                 val settings = VoicePreferences.state.value
                 val keys = withContext(Dispatchers.IO) { val store = SecureCredentialStore(context); listOf("gemini", "openrouter", "groq", "openai").map { !store.get("voice-$it").isNullOrEmpty() } }
                 val show = activity?.intent?.getBooleanExtra("voice_settings", false) == true; activity?.intent?.removeExtra("voice_settings")
-                val model = settings.model.ifBlank { if (settings.provider == "openrouter") "poolside/laguna-xs-2.1:free" else "" }
-                call.resolve(JSObject().put("enabled", settings.enabled).put("mode", settings.mode).put("provider", settings.provider).put("model", model).put("liveModel", settings.liveModel).put("liveProvider", settings.liveProvider).put("openaiLiveModel", settings.openaiLiveModel).put("spokenLanguage", settings.spokenLanguage).put("vocabularyHints", JSArray(settings.vocabularyHints)).put("systemPrompt", settings.systemPrompt).put("systemPromptMode", settings.systemPromptMode).put("polishProvider", settings.polishProvider).put("polishModel", settings.polishModel).put("polishSystemPrompt", settings.polishSystemPrompt).put("polishSystemPromptMode", settings.polishSystemPromptMode).put("haptics", settings.haptics).put("hapticLevel", VoicePreferences.levelOf(settings)).put("keySize", settings.keys.keySize).put("keyFont", settings.keys.keyFont).put("tapTolerance", VoicePreferences.toleranceOf(settings)).put("autocorrectEnabled", settings.keys.autocorrectEnabled).put("pinnedEmoji", JSArray().apply { settings.keys.pinnedEmoji.forEach { put(it) } }).put("showTextPreview", settings.showTextPreview).put("paused", settings.paused).put("geminiKeySet", keys[0]).put("openrouterKeySet", keys[1]).put("groqKeySet", keys[2]).put("openaiKeySet", keys[3]).put("openSettings", show))
+                val model = settings.model.ifBlank { if (settings.provider == "openrouter") app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL else "" }
+                call.resolve(JSObject().put("enabled", settings.enabled).put("mode", settings.mode).put("provider", settings.provider).put("model", model).put("liveModel", settings.liveModel).put("liveProvider", settings.liveProvider).put("openaiLiveModel", settings.openaiLiveModel).put("spokenLanguage", settings.spokenLanguage).put("vocabularyHints", JSArray(settings.vocabularyHints)).put("systemPrompt", settings.systemPrompt).put("systemPromptMode", settings.systemPromptMode).put("polishProvider", settings.polishProvider).put("polishModel", settings.polishModel).put("polishSystemPrompt", settings.polishSystemPrompt).put("polishSystemPromptMode", settings.polishSystemPromptMode).put("haptics", settings.haptics).put("hapticLevel", VoicePreferences.levelOf(settings)).put("keySize", settings.keys.keySize).put("keyFont", settings.keys.keyFont).put("tapTolerance", VoicePreferences.toleranceOf(settings)).put("autocorrectEnabled", settings.keys.autocorrectEnabled).put("glideTypingEnabled", settings.keys.glideTypingEnabled).put("hinglishOutput", settings.hinglishOutput).put("pinnedEmoji", JSArray().apply { settings.keys.pinnedEmoji.forEach { put(it) } }).put("showTextPreview", settings.showTextPreview).put("paused", settings.paused).put("geminiKeySet", keys[0]).put("openrouterKeySet", keys[1]).put("groqKeySet", keys[2]).put("openaiKeySet", keys[3]).put("openSettings", show))
             } catch (_: Exception) { call.reject("Could not read voice settings") }
         }
     }
@@ -121,6 +167,7 @@ class VoicePlugin : Plugin() {
         val mode = call.getString("mode") ?: VoicePreferences.state.value.mode
         val provider = call.getString("provider") ?: VoicePreferences.state.value.provider
         if (mode !in listOf("raw", "ai", "live") || provider !in listOf("gemini", "openrouter")) { call.reject("Unsupported voice setting"); return }
+        val hinglishOutput = call.data.opt("hinglishOutput") as? Boolean ?: VoicePreferences.state.value.hinglishOutput
         val currentKeys = VoicePreferences.state.value.keys
         val hapticLevel = (call.getInt("hapticLevel") ?: currentKeys.hapticLevel).coerceIn(0, 3)
         val keySize = (call.getString("keySize") ?: currentKeys.keySize).takeIf { it in KeySettings.SIZES } ?: currentKeys.keySize
@@ -136,6 +183,7 @@ class VoicePlugin : Plugin() {
             keyFont = keyFont,
             tapTolerance = tapTolerance,
             autocorrectEnabled = call.data.opt("autocorrectEnabled") as? Boolean ?: currentKeys.autocorrectEnabled,
+            glideTypingEnabled = call.data.opt("glideTypingEnabled") as? Boolean ?: currentKeys.glideTypingEnabled,
             pinnedEmoji = pinned.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(VoicePreferences.MAX_PINNED),
         )
         scope.launch {
@@ -148,11 +196,11 @@ class VoicePlugin : Plugin() {
                     }
                     val requestedModel = call.getString("model")?.trim()
                     val model = when {
-                        requestedModel != null -> if (provider == "openrouter") requestedModel.ifBlank { "poolside/laguna-xs-2.1:free" } else requestedModel
-                        provider == "openrouter" && provider != VoicePreferences.state.value.provider -> "poolside/laguna-xs-2.1:free"
+                        requestedModel != null -> if (provider == "openrouter") requestedModel.ifBlank { app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL } else requestedModel
+                        provider == "openrouter" && provider != VoicePreferences.state.value.provider -> app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL
                         else -> VoicePreferences.state.value.model
                     }
-                    VoicePreferences.save(context, VoicePreferences.state.value.copy(liveProvider = liveProvider, openaiLiveModel = openaiLiveModel, vocabularyHints = vocabularyHints, spokenLanguage = spokenLanguage, systemPrompt = prompt, systemPromptMode = promptMode, polishProvider = polishProvider, polishModel = polishModel, polishSystemPrompt = polishPrompt, polishSystemPromptMode = polishPromptMode, enabled = call.getBoolean("enabled") ?: VoicePreferences.state.value.enabled, paused = call.getBoolean("paused") ?: VoicePreferences.state.value.paused, keys = nextKeys, mode = mode, provider = provider, model = model, liveModel = call.getString("liveModel")?.trim()?.ifBlank { "gemini-3.5-transcribe-live" } ?: VoicePreferences.state.value.liveModel, haptics = call.getBoolean("haptics") ?: VoicePreferences.state.value.haptics, showTextPreview = call.getBoolean("showTextPreview") ?: VoicePreferences.state.value.showTextPreview))
+                    VoicePreferences.save(context, VoicePreferences.state.value.copy(liveProvider = liveProvider, openaiLiveModel = openaiLiveModel, vocabularyHints = vocabularyHints, spokenLanguage = spokenLanguage, systemPrompt = prompt, systemPromptMode = promptMode, polishProvider = polishProvider, polishModel = polishModel, polishSystemPrompt = polishPrompt, polishSystemPromptMode = polishPromptMode, enabled = call.getBoolean("enabled") ?: VoicePreferences.state.value.enabled, paused = call.getBoolean("paused") ?: VoicePreferences.state.value.paused, keys = nextKeys, mode = mode, provider = provider, model = model, liveModel = call.getString("liveModel")?.trim()?.ifBlank { "gemini-3.5-transcribe-live" } ?: VoicePreferences.state.value.liveModel, haptics = call.getBoolean("haptics") ?: VoicePreferences.state.value.haptics, showTextPreview = call.getBoolean("showTextPreview") ?: VoicePreferences.state.value.showTextPreview, hinglishOutput = hinglishOutput))
                 }
                 VoiceOverlayController.sync(context, scope)
                 call.resolve()
@@ -167,4 +215,9 @@ class VoicePlugin : Plugin() {
         } catch (_: Exception) { call.reject("Could not read local history") }
     } }
     override fun handleOnDestroy() { scope.cancel(); super.handleOnDestroy() }
+
+    private companion object {
+        /** How long a dictionary call waits for the saved file on a cold start before it answers with what it has. */
+        const val DICTIONARY_LOAD_MS = 2_000L
+    }
 }

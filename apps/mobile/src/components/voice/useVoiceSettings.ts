@@ -4,7 +4,13 @@ import { voice, type VoiceSettings } from '../../native/voice';
 import { onboarding, type OnboardingStatus } from '../../native/onboarding';
 import { createSerialQueue } from '../../lib/serialQueue';
 
-export const DEFAULT_OPENROUTER_MODEL = 'poolside/laguna-xs-2.1:free';
+export const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-26b-a4b-it:free';
+
+/** OpenRouter delisted Laguna XS 2.1; a saved slug would now fail with 404. */
+const RETIRED_OPENROUTER_MODELS = new Set([
+  'poolside/laguna-xs-2.1',
+  'poolside/laguna-xs-2.1:free',
+]);
 
 export type KeyName = 'geminiKey' | 'groqKey' | 'openrouterKey' | 'openaiKey';
 export type KeyValues = Partial<Record<KeyName, string>>;
@@ -37,14 +43,23 @@ const KEY_FLAG: Record<KeyName, keyof VoiceSettings> = {
   openaiKey: 'openaiKeySet',
 };
 
-function normalize(value: VoiceSettings): VoiceSettings {
+/** Fills settings an older native build does not report, then repairs retired models. */
+export function normalize(value: VoiceSettings): VoiceSettings {
   value = {
     ...value,
     vocabularyHints: value.vocabularyHints ?? [],
     liveProvider: value.liveProvider ?? 'gemini',
     openaiLiveModel: value.openaiLiveModel ?? 'gpt-live-transcribe',
     openaiKeySet: value.openaiKeySet ?? false,
+    glideTypingEnabled: value.glideTypingEnabled ?? true,
+    hinglishOutput: value.hinglishOutput ?? false,
   };
+  if (RETIRED_OPENROUTER_MODELS.has(value.polishModel)) {
+    value = { ...value, polishModel: DEFAULT_OPENROUTER_MODEL };
+  }
+  if (RETIRED_OPENROUTER_MODELS.has(value.model ?? '')) {
+    value = { ...value, model: DEFAULT_OPENROUTER_MODEL };
+  }
   const model = value.model ?? '';
   if (
     value.openrouterKeySet &&

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- shift armed: the same upward arrow, filled, while the next letter will be a capital -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@color/odicto_key_label" android:strokeColor="@color/odicto_key_label" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12,4.25 L20,12.75 H15.25 V19.75 H8.75 V12.75 H4 Z" />
+</vector>

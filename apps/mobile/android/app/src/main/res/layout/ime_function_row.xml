@@ -1,57 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Slim tool row under the keys: voice (only when the voice strip is hidden), emoji, clipboard, switch. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The utility dock under the keys: voice (only when the voice strip is hidden), emoji, clipboard, switch. One centred
+     capsule (PressSurface.dockCapsule) holds 72x34dp segments with a 20dp icon each. UtilityDock shares the width on a
+     narrow row and gives each segment the full 42dp of touch height. -->
+<app.odicto.mobile.ime.UtilityDock xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/function_row"
     android:layout_width="match_parent"
-    android:layout_height="48dp"
+    android:layout_height="42dp"
     android:background="@android:color/transparent"
     android:baselineAligned="false"
-    android:gravity="center_vertical"
+    android:gravity="center"
     android:orientation="horizontal"
-    android:paddingStart="8dp"
-    android:paddingEnd="8dp">
+    android:paddingTop="3dp"
+    android:paddingBottom="5dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp">
 
     <ImageButton
         android:id="@+id/function_mic"
-        android:layout_width="0dp"
-        android:layout_height="48dp"
-        android:layout_weight="1"
+        android:layout_width="72dp"
+        android:layout_height="34dp"
         android:contentDescription="Hold to speak. Double tap for voice options."
-        android:padding="13dp"
+        android:padding="7dp"
         android:scaleType="fitCenter"
         android:src="@drawable/odicto_ic_mic"
         android:tint="@color/odicto_toolbar_icon" />
 
     <ImageButton
         android:id="@+id/function_emoji"
-        android:layout_width="0dp"
-        android:layout_height="48dp"
-        android:layout_weight="1"
+        android:layout_width="72dp"
+        android:layout_height="34dp"
         android:contentDescription="Emoji"
-        android:padding="13dp"
+        android:padding="7dp"
         android:scaleType="fitCenter"
         android:src="@drawable/odicto_ic_emoji"
         android:tint="@color/odicto_toolbar_icon" />
 
     <ImageButton
         android:id="@+id/function_clipboard"
-        android:layout_width="0dp"
-        android:layout_height="48dp"
-        android:layout_weight="1"
+        android:layout_width="72dp"
+        android:layout_height="34dp"
         android:contentDescription="Clipboard"
-        android:padding="13dp"
+        android:padding="7dp"
         android:scaleType="fitCenter"
         android:src="@drawable/odicto_ic_clipboard"
         android:tint="@color/odicto_toolbar_icon" />
 
     <ImageButton
         android:id="@+id/function_switch"
-        android:layout_width="0dp"
-        android:layout_height="48dp"
-        android:layout_weight="1"
+        android:layout_width="72dp"
+        android:layout_height="34dp"
         android:contentDescription="Switch to the next keyboard"
-        android:padding="13dp"
+        android:padding="7dp"
         android:scaleType="fitCenter"
         android:src="@drawable/odicto_ic_switch_keyboard"
         android:tint="@color/odicto_toolbar_icon" />
-</LinearLayout>
+</app.odicto.mobile.ime.UtilityDock>

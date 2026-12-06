@@ -6,7 +6,6 @@ import app.odicto.mobile.ime.BackspacePace
 import app.odicto.mobile.ime.EditorTail
 import app.odicto.mobile.ime.ImeActions
 import app.odicto.mobile.ime.Punctuation
-import app.odicto.mobile.ime.Suggestions
 import app.odicto.mobile.ime.TypingAssist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,11 +92,5 @@ class TypingAssistTest {
         assertEquals(0, Punctuation.homeIndex(","))
         assertEquals(0f, Punctuation.stripLeft(12f, 180f, 400f, 2f).let { it - 12f }, 0.01f)
         assertEquals(2, Punctuation.indexFromLeft(6, 12f, 12f + 34f * 2, 34f))
-    }
-
-    @Test fun suggestionsStayOnDeviceAndFollowThePrefix() {
-        assertEquals(listOf("the", "than", "that"), Suggestions.matches("th"))
-        assertTrue(Suggestions.matches("").isEmpty())
-        assertTrue(Suggestions.matches("the").all { it.startsWith("the") && it != "the" })
     }
 }

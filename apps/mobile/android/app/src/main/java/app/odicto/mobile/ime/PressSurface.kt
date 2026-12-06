@@ -10,7 +10,9 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.PathInterpolator
+import android.widget.LinearLayout
 import app.odicto.mobile.R
 
 /**
@@ -54,6 +56,77 @@ internal object PressSurface {
     fun styleIcon(view: View) {
         view.background = icon(view.context)
         pressIn(view)
+    }
+
+    /**
+     * The bottom utility dock: one machined capsule around the currently visible buttons of [row], with a 1dp
+     * underside lip, a 1px hairline edge and quiet 14dp dividers between neighbours. It reads the children's
+     * bounds at draw time, so hiding the microphone shrinks the capsule; the row's layout listener repaints it.
+     */
+    fun dockCapsule(row: LinearLayout): Drawable {
+        val capsule = DockCapsule(row)
+        row.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> view.background?.invalidateSelf() }
+        return capsule
+    }
+
+    /** A dock segment: a full-pill press and selected fill inside the capsule, and the press-in. */
+    fun styleDockIcon(view: View) {
+        val context = view.context
+        val d = context.resources.displayMetrics.density
+        view.background = SoftPress(
+            radius = 15f * d, insetH = 3f * d, insetV = 2f * d,
+            press = context.getColor(R.color.odicto_press_fill), selected = context.getColor(R.color.odicto_dock_active_fill),
+        )
+        pressIn(view)
+    }
+
+    private class DockCapsule(private val row: ViewGroup) : Drawable() {
+        private val density = row.resources.displayMetrics.density
+        private val lip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = row.context.getColor(R.color.odicto_key_shadow) }
+        private val surface = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = row.context.getColor(R.color.odicto_dock_surface) }
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = row.context.getColor(R.color.odicto_dock_stroke)
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        private val divider = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = row.context.getColor(R.color.odicto_dock_divider) }
+        private val rect = RectF()
+
+        override fun draw(canvas: Canvas) {
+            var left = Int.MAX_VALUE; var right = Int.MIN_VALUE; var top = Int.MAX_VALUE; var bottom = Int.MIN_VALUE
+            for (index in 0 until row.childCount) {
+                val child = row.getChildAt(index)
+                if (child.visibility != View.VISIBLE) continue
+                left = minOf(left, child.left); right = maxOf(right, child.right)
+                top = minOf(top, child.top); bottom = maxOf(bottom, child.bottom)
+            }
+            if (left >= right || top >= bottom) return
+            val dx = bounds.left.toFloat(); val dy = bounds.top.toFloat()
+            rect.set(left + dx, top + dy, right + dx, bottom + dy)
+            val radius = rect.height() / 2f
+            canvas.drawRoundRect(rect.left, rect.top + density, rect.right, rect.bottom + density, radius, radius, lip)
+            canvas.drawRoundRect(rect, radius, radius, surface)
+            val half = edge.strokeWidth / 2f
+            canvas.drawRoundRect(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half, radius - half, radius - half, edge)
+            // A divider beside a selected segment would cut into its glow, so the seam next to it stays clear.
+            val reach = 7f * density
+            val cy = rect.centerY()
+            var previous: View? = null
+            for (index in 0 until row.childCount) {
+                val child = row.getChildAt(index)
+                if (child.visibility != View.VISIBLE) continue
+                val before = previous
+                previous = child
+                if (before == null || before.isSelected || child.isSelected) continue
+                val x = (before.right + child.left) / 2f + dx
+                canvas.drawRect(x - 0.5f, cy - reach, x + 0.5f, cy + reach, divider)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) { listOf(lip, surface, edge, divider).forEach { it.alpha = alpha } }
+        override fun setColorFilter(colorFilter: ColorFilter?) { listOf(lip, surface, edge, divider).forEach { it.colorFilter = colorFilter } }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     private class SoftPress(

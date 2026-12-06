@@ -12,7 +12,7 @@ export type Point = { x: number; y: number };
 export const APPEARANCE_STORAGE_KEY = 'odicto-appearance';
 
 /** Browser chrome and canvas colours; they match --v-canvas in voice.css. */
-export const THEME_COLORS = { dark: '#17191c', light: '#f3f6f2' } as const;
+export const THEME_COLORS = { dark: '#0e1412', light: '#f6f7f4' } as const;
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 const MOTION_OK_QUERY = '(prefers-reduced-motion: no-preference)';

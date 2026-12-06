@@ -1,8 +1,8 @@
 /*
  * Odicto Android screens: one design system.
- * The EduDojo theme, dark and light: graphite (or sage-white) canvas, jade
- * accent, thin line icons, inset grouped lists. Large surfaces stay neutral;
- * the accent marks selection and small highlights. Motion only moves or
+ * The house theme, matched to the native keyboard: Botanical Obsidian (dark)
+ * and Warm Botanical Alabaster (light). One raised object per view, hairlines
+ * between the rest, thin line icons, jade marks for selection and focus. Motion only moves or
  * fades (transform, opacity). Colours live in the tokens below; html[data-theme]
  * picks the set (index.html and src/lib/theme.ts write it).
  */
@@ -17,93 +17,106 @@
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  /* Surfaces */
-  --v-canvas: #17191c;
-  /* Cards sit just above the canvas, neutral (no green cast); fields recess below them. */
-  --v-paper: #1b1d20;
-  --v-field: #131517;
-  --v-inset: #131517;
-  --v-raised: #303438;
-  /* Strokes: line is for hairlines; stroke is decoration only, never text */
-  --v-line: #3b4044;
-  --v-stroke: #737c80;
+  /* Botanical Obsidian: the native keyboard's dark set, one to one. */
+  /* Surfaces: canvas, then the raised paper; fields recess below both. */
+  --v-canvas: #0e1412;
+  --v-paper: #151d1a;
+  --v-field: #0b100e;
+  --v-inset: #0b100e;
+  --v-raised: #1d2824;
+  --v-sage: #17261f;
+  /* Strokes: line is for hairlines and raised edges; stroke is decoration only, never text */
+  --v-line: #26332e;
+  --v-stroke: #6f827a;
   /* Text */
-  --v-text: #e7e5df;
-  --v-muted: #b2b5b5;
-  /* Accent (links, focus, selected state) and action fill */
-  /* EduDojo's jade, with more saturation: the muted original read as dull on a phone. */
-  --v-accent: #8edcbb;
-  --v-action: #2a745d;
-  --v-action-hi: #2c7860;
-  --v-on-action: #f4f6f1;
-  --v-danger: #f2a39b;
-  --v-warn: #f2c27a;
+  --v-text: #ecefea;
+  --v-muted: #9eb0a8;
+  /* Accent (links, focus, selected marks) and the one action fill */
+  --v-accent: #3ddc9f;
+  --v-action: #1e5b49;
+  --v-action-hi: #246d57;
+  --v-on-action: #faf9f5;
+  --v-danger: #e5866b;
+  --v-warn: #eab367;
+  /* Data: numerals, timestamps, counts and model slugs */
+  --v-mono: ui-monospace, 'SFMono-Regular', 'Roboto Mono', monospace;
   /* Derived: borders, selection, focus */
-  --v-border: color-mix(in srgb, var(--v-text) 8%, transparent);
+  --v-border: var(--v-line);
   /* Quiet field edge (owner's call over the 3:1 stroke, which read as harsh). The recessed
      fill marks the field; the jade focus ring marks the active one. */
   --v-border-ctl: color-mix(in srgb, var(--v-text) 13%, transparent);
-  --v-divider: color-mix(in srgb, var(--v-text) 6%, transparent);
-  --v-sel-fill: color-mix(in srgb, var(--v-accent) 22%, var(--v-paper));
-  --v-sel-line: color-mix(in srgb, var(--v-accent) 50%, transparent);
+  --v-divider: color-mix(in srgb, var(--v-text) 7%, transparent);
+  --v-sel-fill: color-mix(in srgb, var(--v-accent) 12%, var(--v-sage));
+  --v-sel-line: color-mix(in srgb, var(--v-accent) 45%, transparent);
   --v-sel-surface: var(--v-sel-fill);
+  --v-tag: color-mix(in srgb, var(--v-accent) 12%, transparent);
+  --v-tag-ink: var(--v-accent);
   --v-action-fill: linear-gradient(180deg, var(--v-action-hi), var(--v-action));
   --v-halo: 0 0 0 3px color-mix(in srgb, var(--v-accent) 22%, transparent);
-  /* Page glow: a jade wash from the top edge, a cooler echo at the right */
-  --v-glow-a: color-mix(in srgb, var(--v-accent) 17%, transparent);
-  --v-glow-b: color-mix(in srgb, #6fb7d6 10%, transparent);
+  /* Page glow: a quiet botanical jade wash from the top edge, a deeper echo at the right */
+  --v-glow-a: color-mix(in srgb, var(--v-accent) 11%, transparent);
+  --v-glow-b: color-mix(in srgb, var(--v-action) 22%, transparent);
   /* Depth. Dark cards get only a faint top highlight; light surfaces float on soft shadows. */
   --v-card-shadow: inset 0 1px 0
-    color-mix(in srgb, var(--v-text) 4%, transparent);
-  --v-pop-shadow: 0 8px 24px -10px
-    color-mix(in srgb, var(--v-text) 24%, transparent);
+    color-mix(in srgb, var(--v-text) 5%, transparent);
+  --v-hero-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--v-text) 6%, transparent),
+    0 24px 48px -32px rgb(0 0 0 / 70%);
+  --v-pop-shadow: 0 8px 24px -10px rgb(0 0 0 / 60%);
   --v-toast: var(--v-raised);
-  --v-toast-shadow: none;
+  --v-toast-shadow: 0 12px 28px -14px rgb(0 0 0 / 70%);
+  --v-bar: color-mix(in srgb, var(--v-canvas) 78%, transparent);
   --v-bar-shadow: none;
   /* Used inside shadow lists, where a bare `none` would be invalid. */
   --v-pill-shadow: 0 0 0 0 transparent;
-  --v-action-shadow: none;
+  --v-action-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  /* A calm sage-white canvas with white cards; deep jade carries the accent text. */
-  --v-canvas: #f3f6f2;
+  /* Warm Botanical Alabaster: warm paper canvas, white raised paper, deep jade accent. */
+  --v-canvas: #f6f7f4;
   --v-paper: #ffffff;
-  --v-field: #ecf0eb;
-  --v-inset: #e7ece6;
-  --v-raised: #e3e9e2;
-  --v-line: #d2d9d1;
-  --v-stroke: #8a948c;
-  --v-text: #17201b;
-  --v-muted: #566159;
-  --v-accent: #1f6b54;
-  --v-action: #2a745d;
-  --v-action-hi: #2f7f66;
-  --v-on-action: #ffffff;
-  --v-danger: #b83b32;
+  --v-field: #edf1ec;
+  --v-inset: #e6ece6;
+  --v-raised: #e2ede6;
+  --v-sage: #e2ede6;
+  --v-line: #dde2dc;
+  --v-stroke: #7b8880;
+  --v-text: #14201c;
+  --v-muted: #53615b;
+  --v-accent: #0b7a55;
+  --v-action: #1e5b49;
+  --v-action-hi: #246d57;
+  --v-on-action: #faf9f5;
+  --v-danger: #b4472f;
   --v-warn: #9a5b0a;
-  --v-border: color-mix(in srgb, var(--v-text) 10%, transparent);
+  --v-border: var(--v-line);
   --v-border-ctl: color-mix(in srgb, var(--v-text) 16%, transparent);
   --v-divider: color-mix(in srgb, var(--v-text) 8%, transparent);
-  --v-sel-fill: color-mix(in srgb, var(--v-accent) 11%, var(--v-paper));
+  --v-sel-fill: var(--v-sage);
   --v-sel-line: color-mix(in srgb, var(--v-accent) 40%, transparent);
   /* The selected segment or pill is white with a jade ring: a tint alone vanishes on the track. */
   --v-sel-surface: var(--v-paper);
-  --v-halo: 0 0 0 3px color-mix(in srgb, var(--v-accent) 24%, transparent);
-  --v-glow-a: color-mix(in srgb, #3fae8a 24%, transparent);
-  --v-glow-b: color-mix(in srgb, #6fb7d6 15%, transparent);
+  --v-tag: color-mix(in srgb, var(--v-accent) 9%, transparent);
+  --v-tag-ink: var(--v-action);
+  --v-halo: 0 0 0 3px color-mix(in srgb, var(--v-accent) 22%, transparent);
+  --v-glow-a: color-mix(in srgb, var(--v-accent) 14%, transparent);
+  --v-glow-b: color-mix(in srgb, var(--v-sage) 70%, transparent);
   --v-card-shadow:
-    0 1px 2px rgb(20 40 30 / 6%), 0 8px 24px -12px rgb(20 40 30 / 14%);
+    0 1px 2px rgb(20 32 28 / 5%), 0 8px 24px -14px rgb(20 32 28 / 12%);
+  --v-hero-shadow:
+    0 1px 2px rgb(20 32 28 / 5%), 0 18px 40px -24px rgb(20 50 40 / 22%);
   --v-pop-shadow:
-    0 12px 32px -12px rgb(20 40 30 / 28%), 0 2px 6px rgb(20 40 30 / 8%);
+    0 12px 32px -12px rgb(20 32 28 / 26%), 0 2px 6px rgb(20 32 28 / 8%);
   --v-toast: var(--v-paper);
   --v-toast-shadow:
-    0 8px 24px -8px rgb(20 40 30 / 24%), 0 1px 3px rgb(20 40 30 / 10%);
-  --v-bar-shadow: 0 -8px 24px -12px rgb(20 40 30 / 16%);
-  --v-pill-shadow: 0 1px 2px rgb(20 40 30 / 8%);
+    0 8px 24px -8px rgb(20 32 28 / 22%), 0 1px 3px rgb(20 32 28 / 10%);
+  --v-bar: color-mix(in srgb, var(--v-canvas) 80%, transparent);
+  --v-bar-shadow: 0 -8px 24px -16px rgb(20 32 28 / 14%);
+  --v-pill-shadow: 0 1px 2px rgb(20 32 28 / 8%);
   --v-action-shadow:
-    0 1px 2px rgb(20 60 45 / 24%), inset 0 1px 0 rgb(255 255 255 / 14%);
+    0 1px 2px rgb(20 60 45 / 24%), inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 
 html {
@@ -152,9 +165,10 @@ html.theme-fading *::after {
 
 .voice-app {
   /* Shape */
-  --v-r-group: 16px;
-  --v-r-control: 12px;
-  --v-r-option: 8px;
+  --v-r-hero: 20px;
+  --v-r-group: 14px;
+  --v-r-control: 10px;
+  --v-r-option: 7px;
   --v-r-pill: 999px;
   /* Motion */
   --v-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -163,6 +177,8 @@ html.theme-fading *::after {
   --v-gr: max(16px, env(safe-area-inset-right));
   --v-safe-top: env(safe-area-inset-top, 0px);
   --v-safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* The anchored tab bar; floating layers sit above it. */
+  --v-tabbar-h: 64px;
   --v-lift: 0px;
 
   box-sizing: border-box;
@@ -190,7 +206,14 @@ html.theme-fading *::after {
   -webkit-font-smoothing: antialiased;
 }
 .voice-app[data-savebar] {
-  --v-lift: 60px;
+  --v-lift: 84px;
+}
+/* Reclaim vertical room when the phone's keyboard is open for an input or scratchpad. */
+.voice-app:has(input:focus, textarea:focus) {
+  --v-tabbar-h: 0px;
+}
+.voice-app:has(input:focus, textarea:focus) .voice-tabbar {
+  display: none;
 }
 .voice-app *,
 .voice-app *::before,
@@ -248,6 +271,11 @@ html.theme-fading *::after {
   outline: 2px solid var(--v-accent);
   outline-offset: 2px;
 }
+.voice-mono {
+  font-family: var(--v-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
 .voice-sr {
   position: absolute;
   width: 1px;
@@ -265,17 +293,26 @@ html.theme-fading *::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: calc(56px + var(--v-safe-top));
+  height: calc(60px + var(--v-safe-top));
   padding-top: var(--v-safe-top);
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .voice-brand {
   display: flex;
   align-items: center;
-  font-size: 20px;
+  font-size: 21px;
   line-height: 24px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
+}
+/* Inner pages keep the wordmark as a quiet anchor; the page title is the heading. */
+.voice-brand[data-size='small'] {
+  font-size: 17px;
+  color: var(--v-muted);
+}
+.voice-brand[data-size='small'] .voice-brand-mark {
+  width: 17px;
+  height: 17px;
 }
 /* The logo mark ("turning strokes") before the wordmark. */
 .voice-brand-mark {
@@ -311,9 +348,6 @@ html.theme-fading *::after {
   align-items: center;
   gap: 4px;
 }
-.voice-header-btn {
-  color: var(--v-text);
-}
 
 /* Theme toggle: a 40 px pill that names the mode a tap switches to (48 px to touch).
    Icon and label swap with the "smooth-out" curve from transitions.dev; only
@@ -324,13 +358,15 @@ html.theme-fading *::after {
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 40px;
-  padding: 0 14px 0 11px;
+  height: 38px;
+  padding: 0 13px 0 10px;
   border-radius: var(--v-r-pill);
-  background: var(--v-paper);
+  background: color-mix(in srgb, var(--v-paper) 72%, transparent);
   box-shadow:
     inset 0 0 0 1px var(--v-border-ctl),
     var(--v-pill-shadow);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   color: var(--v-text);
   font-size: 13px;
   line-height: 18px;
@@ -385,24 +421,21 @@ html.theme-fading *::after {
     display: none;
   }
   .voice-theme-toggle {
-    width: 40px;
+    width: 38px;
     padding: 0;
     justify-content: center;
   }
 }
-.voice-header-btn[data-side='start'] {
-  margin-left: -14px;
-}
-.voice-header-btn[data-side='end'] {
-  margin-right: -14px;
-}
 
 /* Pages */
 .voice-main {
-  padding-bottom: calc(24px + var(--v-safe-bottom));
+  padding-bottom: calc(var(--v-tabbar-h) + 32px + var(--v-safe-bottom));
 }
-.voice-main[data-page='settings'] {
-  padding-bottom: calc(88px + var(--v-safe-bottom));
+/* Room for the save bar, which rises above the tab bar. */
+.voice-app[data-savebar] .voice-main {
+  padding-bottom: calc(
+    var(--v-tabbar-h) + var(--v-lift) + 32px + var(--v-safe-bottom)
+  );
 }
 .voice-page {
   display: flex;
@@ -419,10 +452,10 @@ html.theme-fading *::after {
   margin-bottom: 12px;
 }
 .voice-page-title h1 {
-  font-size: 22px;
-  line-height: 28px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
 }
 .voice-page-title p {
   margin-top: 2px;
@@ -607,24 +640,43 @@ html.theme-fading *::after {
   color: var(--v-accent);
 }
 
-/* Status row */
+/* Status dot. Ready breathes a soft halo (transform and opacity only); reduced motion holds it still. */
 .voice-dot {
+  position: relative;
   flex: none;
   width: 8px;
   height: 8px;
-  margin-right: 4px;
+  margin: 0 6px 0 2px;
   border-radius: 50%;
   background: var(--v-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-accent) 16%, transparent);
 }
-.voice-dot {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-accent) 18%, transparent);
+[data-tone='ready'] > .voice-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--v-accent) 28%, transparent);
+  animation: voice-breathe 2.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
-.voice-status[data-tone='setup'] .voice-dot {
+@keyframes voice-breathe {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+[data-tone='setup'] > .voice-dot {
   background: var(--v-warn);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-warn) 18%, transparent);
 }
-.voice-status[data-tone='paused'] .voice-dot {
+[data-tone='paused'] > .voice-dot {
   background: var(--v-muted);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-muted) 16%, transparent);
 }
 .voice-status-line {
   flex: 1;
@@ -662,8 +714,10 @@ html.theme-fading *::after {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--v-accent) 14%, transparent);
+  border-radius: 9px;
+  background: var(--v-sage);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--v-accent) 18%, transparent);
   color: var(--v-accent);
 }
 
@@ -759,11 +813,14 @@ html.theme-fading *::after {
   display: inline-flex;
   flex: none;
   align-items: center;
+  gap: 3px;
   height: 22px;
   padding: 0 8px;
   border-radius: var(--v-r-pill);
-  background: color-mix(in srgb, var(--v-accent) 12%, transparent);
-  color: var(--v-accent);
+  background: var(--v-tag);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--v-accent) 22%, transparent);
+  color: var(--v-tag-ink);
   font-size: 11.5px;
   line-height: 16px;
   font-weight: 500;
@@ -785,8 +842,8 @@ html.theme-fading *::after {
 }
 .voice-switch-track {
   position: relative;
-  width: 40px;
-  height: 24px;
+  width: 42px;
+  height: 26px;
   border-radius: var(--v-r-pill);
   background: var(--v-inset);
   box-shadow: inset 0 0 0 1px var(--v-border-ctl);
@@ -806,11 +863,12 @@ html.theme-fading *::after {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--v-muted);
-  transition: transform 160ms var(--v-ease);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+  transition: transform 180ms var(--v-ease);
 }
 .voice-switch-thumb::after {
   content: '';
@@ -828,6 +886,12 @@ html.theme-fading *::after {
 .voice-switch[aria-checked='true'] .voice-switch-thumb {
   transform: translateX(16px);
 }
+.voice-switch:active:not(:disabled) .voice-switch-thumb {
+  transform: scale(0.92);
+}
+.voice-switch[aria-checked='true']:active:not(:disabled) .voice-switch-thumb {
+  transform: translateX(16px) scale(0.92);
+}
 .voice-switch:focus-visible .voice-switch-track {
   box-shadow:
     inset 0 0 0 1.5px var(--v-accent),
@@ -842,25 +906,25 @@ html.theme-fading *::after {
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  height: 32px;
-  padding: 2px;
-  border-radius: 10px;
+  height: 36px;
+  padding: 3px;
+  border-radius: var(--v-r-control);
   background: var(--v-inset);
-  box-shadow: inset 0 0 0 1px var(--v-border);
+  box-shadow: inset 0 0 0 1px var(--v-border-ctl);
 }
 .voice-segmented-thumb {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: calc((100% - 4px) / var(--n));
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--n));
   border-radius: var(--v-r-option);
   background: var(--v-sel-surface);
   box-shadow:
     inset 0 0 0 1px var(--v-sel-line),
     var(--v-pill-shadow);
   transform: translateX(calc(var(--i) * 100%));
-  transition: transform 160ms var(--v-ease);
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .voice-segmented-thumb[data-hidden] {
   opacity: 0;
@@ -871,27 +935,29 @@ html.theme-fading *::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   border-radius: var(--v-r-option);
   color: var(--v-muted);
+  transition: color 160ms var(--v-ease);
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
   white-space: nowrap;
 }
-/* The segment looks 28 px tall; its touch target is 48 px. */
+/* The segment looks 30 px tall; its touch target is 48 px. */
 .voice-segmented button::after {
   content: '';
   position: absolute;
-  inset: -10px 0;
+  inset: -9px 0;
 }
 .voice-segmented button:focus-visible {
   outline-offset: -2px;
 }
 .voice-segmented button[aria-checked='true'],
 .voice-segmented button[aria-pressed='true'] {
-  color: var(--v-accent);
+  color: var(--v-text);
+  font-weight: 600;
 }
 
 /* Buttons: one primary at most; secondary has a border; tertiary is text */
@@ -1000,7 +1066,9 @@ textarea.voice-input {
   max-width: 100%;
   padding-left: 14px;
   border-radius: var(--v-r-pill);
-  background: color-mix(in srgb, var(--v-accent) 12%, transparent);
+  background: var(--v-tag);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--v-accent) 20%, transparent);
   color: var(--v-accent);
   font-size: 14px;
 }
@@ -1060,6 +1128,9 @@ textarea.voice-input {
 }
 .voice-select:disabled {
   opacity: 0.35;
+}
+.voice-select > svg {
+  transition: transform 160ms var(--v-ease);
 }
 .voice-select-label {
   flex: 1;
@@ -1187,7 +1258,8 @@ textarea.voice-input {
 }
 .voice-option[data-selected] {
   background: var(--v-sel-fill);
-  color: var(--v-accent);
+  color: var(--v-text);
+  font-weight: 500;
 }
 .voice-option[data-selected][data-active] {
   background: color-mix(in srgb, var(--v-accent) 24%, var(--v-paper));
@@ -1205,17 +1277,38 @@ textarea.voice-input {
   padding: 12px 16px;
 }
 .voice-entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   grid-area: 1 / 1;
-  font-size: 12.5px;
+  min-height: 18px;
+  font-size: 12px;
   line-height: 18px;
   color: var(--v-muted);
-  font-variant-numeric: tabular-nums;
 }
-.voice-entry-meta [data-outcome='incomplete'] {
-  color: var(--v-danger);
+/* Outcome micro-badges: emerald inserted, amber incomplete, muted saved. */
+.voice-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--v-r-pill);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--v-muted);
+  background: color-mix(in srgb, var(--v-muted) 12%, transparent);
 }
-.voice-entry-meta [data-outcome='saved'] {
-  color: var(--v-accent);
+.voice-badge[data-outcome='inserted'] {
+  color: var(--v-tag-ink);
+  background: var(--v-tag);
+}
+.voice-badge[data-outcome='incomplete'] {
+  color: var(--v-warn);
+  background: color-mix(in srgb, var(--v-warn) 13%, transparent);
 }
 .voice-copy {
   grid-area: 1 / 2;
@@ -1296,8 +1389,14 @@ textarea.voice-input {
   padding: calc(6px + var(--v-safe-top)) var(--v-gr) 6px var(--v-gl);
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--v-gl) var(--v-gr);
   scrollbar-width: none;
   background: transparent;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 160ms var(--v-ease),
+    border-color 160ms var(--v-ease);
   /* Soft fade where pills scroll out at the edges */
   -webkit-mask-image: linear-gradient(
     90deg,
@@ -1315,9 +1414,10 @@ textarea.voice-input {
   );
 }
 .voice-pillnav[data-stuck] {
-  background: color-mix(in srgb, var(--v-canvas) 90%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--v-bar);
+  border-bottom-color: var(--v-divider);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
 }
 .voice-pillnav::-webkit-scrollbar {
   display: none;
@@ -1328,7 +1428,7 @@ textarea.voice-input {
   flex: none;
   align-items: center;
   height: 32px;
-  padding: 0 14px;
+  padding: 0 13px;
   border-radius: var(--v-r-pill);
   color: var(--v-muted);
   font-size: 13px;
@@ -1336,6 +1436,10 @@ textarea.voice-input {
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+  scroll-snap-align: center;
+  transition:
+    color 160ms var(--v-ease),
+    background-color 160ms var(--v-ease);
 }
 /* The pill looks 32 px tall; its touch target is 48 px. */
 .voice-pillnav a::before {
@@ -1348,7 +1452,7 @@ textarea.voice-input {
   box-shadow:
     inset 0 0 0 1px var(--v-sel-line),
     var(--v-pill-shadow);
-  color: var(--v-accent);
+  color: var(--v-text);
 }
 .voice-pillnav a:focus-visible {
   outline-offset: -2px;
@@ -1358,20 +1462,24 @@ textarea.voice-input {
 .voice-savebar {
   position: fixed;
   right: 0;
-  bottom: 0;
+  bottom: calc(var(--v-tabbar-h) + var(--v-safe-bottom));
   left: 0;
   z-index: 50;
-  padding: 8px var(--v-gr) calc(8px + var(--v-safe-bottom)) var(--v-gl);
-  background: var(--v-paper);
-  border-top: 1px solid var(--v-border);
-  box-shadow: var(--v-bar-shadow);
-  animation: voice-rise 180ms var(--v-ease) backwards;
+  padding: 8px var(--v-gr) 8px var(--v-gl);
+  animation: voice-rise 220ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+}
+.voice-savebar-inner {
+  padding: 6px;
+  border: 1px solid var(--v-border);
+  border-radius: calc(var(--v-r-control) + 6px);
+  background: var(--v-toast);
+  box-shadow: var(--v-toast-shadow);
 }
 .voice-savebar-inner {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 600px;
+  max-width: 568px;
   margin: 0 auto;
 }
 .voice-savebar-inner .voice-btn-primary {
@@ -1380,13 +1488,13 @@ textarea.voice-input {
 @keyframes voice-rise {
   from {
     opacity: 0;
-    transform: translateY(100%);
+    transform: translateY(12px) scale(0.98);
   }
 }
 .voice-notice {
   position: fixed;
   right: var(--v-gr);
-  bottom: calc(16px + var(--v-safe-bottom) + var(--v-lift));
+  bottom: calc(var(--v-tabbar-h) + 12px + var(--v-safe-bottom) + var(--v-lift));
   left: var(--v-gl);
   z-index: 100;
   display: flex;
@@ -1428,6 +1536,332 @@ textarea.voice-input {
     opacity: 0;
     transform: translateY(6px);
   }
+}
+
+/* Home: the hero is the one raised object; the sections under it are plain
+   lists between hairlines. */
+.voice-main[data-page='home'] .voice-group {
+  overflow: visible;
+  border: 0;
+  border-block: 1px solid var(--v-line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.voice-main[data-page='home'] .voice-group > li + li::before {
+  left: 4px;
+  right: 0;
+}
+.voice-main[data-page='home']
+  .voice-group
+  :is(.voice-row, .voice-rowbtn, .voice-entry) {
+  padding-inline: 4px;
+}
+.voice-main[data-page='home'] .voice-group .voice-rowbtn {
+  border-radius: var(--v-r-option);
+}
+
+/* The hero: status, mode, engine readout and quick switches in one object */
+.voice-hero {
+  position: relative;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--v-line);
+  border-radius: var(--v-r-hero);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--v-sage) 70%, var(--v-paper)) 0,
+      var(--v-paper) 112px
+    ),
+    var(--v-paper);
+  box-shadow: var(--v-hero-shadow);
+}
+.voice-hero-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+.voice-hero-status .voice-status-line {
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+}
+.voice-hero-mode {
+  margin-top: 16px;
+}
+.voice-hero-mode .voice-row-hint {
+  margin: 8px 2px 0;
+}
+
+/* Engine readout: a recessed instrument line; tapping it opens Settings. */
+.voice-engine-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 14px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--v-r-control);
+  background: var(--v-inset);
+  box-shadow: inset 0 0 0 1px var(--v-divider);
+  color: var(--v-text);
+  text-align: left;
+  transition:
+    background-color 120ms var(--v-ease),
+    transform 120ms var(--v-ease);
+}
+.voice-engine-strip:active:not(:disabled) {
+  transform: scale(0.99);
+  background: color-mix(in srgb, var(--v-accent) 6%, var(--v-inset));
+}
+.voice-app .voice-engine-strip:disabled {
+  opacity: 1;
+}
+.voice-engine-strip > svg {
+  flex: none;
+  color: var(--v-muted);
+}
+.voice-engine-main {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.voice-engine-label {
+  flex-basis: 100%;
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--v-muted);
+}
+.voice-engine-name {
+  min-width: 0;
+  margin-right: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.voice-engine-main .voice-skeleton-line {
+  width: 60%;
+}
+.voice-engine-tags {
+  display: contents;
+}
+.voice-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--v-r-pill);
+  background: var(--v-tag);
+  color: var(--v-tag-ink);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Quick switches, under a hairline at the foot of the hero */
+.voice-hero-toggles {
+  margin: 14px -16px -16px;
+  border-top: 1px solid var(--v-divider);
+}
+.voice-hero-toggles > li {
+  position: relative;
+}
+.voice-hero-toggles > li + li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  height: 1px;
+  background: var(--v-divider);
+}
+
+/* Scratchpad: a recessed field that lives only in memory */
+.voice-sandbox-input {
+  display: block;
+  min-height: 76px;
+  max-height: 40vh;
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 22px;
+  field-sizing: content;
+}
+textarea.voice-sandbox-input {
+  resize: none;
+}
+.voice-sandbox-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  margin-top: 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--v-muted);
+}
+.voice-sandbox-meta .voice-link {
+  margin-block: -12px;
+}
+
+/* History search */
+.voice-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.voice-search > svg {
+  position: absolute;
+  left: 14px;
+  color: var(--v-muted);
+  pointer-events: none;
+}
+.voice-search-input {
+  padding-left: 40px;
+  padding-right: 44px;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.voice-search-input::-webkit-search-cancel-button,
+.voice-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.voice-search-clear {
+  position: absolute;
+  right: -2px;
+}
+.voice-search-count {
+  margin: 8px 4px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--v-muted);
+}
+
+/* Learned words */
+.voice-words-add {
+  display: flex;
+  gap: 8px;
+}
+.voice-words-add .voice-btn {
+  flex: none;
+}
+.voice-words-empty {
+  margin-bottom: 10px;
+}
+.voice-words-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.voice-words-failed {
+  color: var(--v-danger);
+}
+.voice-words-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+  min-height: 44px;
+  margin-top: 4px;
+}
+.voice-words-confirm p {
+  flex: 1 1 100%;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--v-text);
+}
+.voice-words-confirm .voice-link {
+  margin-block: -2px;
+}
+.voice-link[data-tone='danger'] {
+  color: var(--v-danger);
+}
+
+/* Anchored tab bar: frosted, above the gesture area; one accent dot marks the page */
+.voice-tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  padding: 0 var(--v-gr) var(--v-safe-bottom) var(--v-gl);
+  border-top: 1px solid var(--v-divider);
+  background: var(--v-bar);
+  box-shadow: var(--v-bar-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+}
+.voice-tabbar-inner {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 568px;
+  height: var(--v-tabbar-h);
+  margin: 0 auto;
+}
+.voice-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  color: var(--v-muted);
+  font-size: 11.5px;
+  line-height: 14px;
+  font-weight: 500;
+  transition: color 160ms var(--v-ease);
+}
+.voice-tab > svg {
+  transition: transform 160ms var(--v-ease);
+}
+.voice-tab:active > svg {
+  transform: scale(0.9);
+}
+.voice-tab::after {
+  content: '';
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--v-accent);
+  opacity: 0;
+  transform: scale(0);
+  transition:
+    opacity 200ms var(--v-ease),
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.voice-tab[aria-current='page'] {
+  color: var(--v-text);
+}
+.voice-tab[aria-current='page']::after {
+  opacity: 1;
+  transform: none;
+}
+.voice-tab:focus-visible {
+  border-radius: var(--v-r-control);
+  outline-offset: -4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

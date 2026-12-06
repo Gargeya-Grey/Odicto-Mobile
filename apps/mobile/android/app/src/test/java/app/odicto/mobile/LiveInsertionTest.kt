@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiveInsertionTest {
+    @Test fun delayedHostReadbackCanSettleBeforeNextWriteWithoutRepeatingComposition() {
+        val writer = LiveInsertion(AiSelection(0, 0, ""))
+        val writes = mutableListOf<String>()
+        val compose: (String) -> Boolean = { writes.add(it); true }
+        assertTrue(writer.update(AiSelection(0, 0, ""), "", "Hello", compose))
+        assertFalse(writer.ready(AiSelection(0, 0, ""), ""))
+        assertFalse(writer.ready(AiSelection(0, 0, ""), "Hello"))
+        assertTrue(writer.ready(AiSelection(5, 5, ""), "Hello"))
+        assertTrue(writer.update(AiSelection(5, 5, ""), "Hello", "Hello world", compose))
+        assertEquals(listOf("Hello", "Hello world"), writes)
+    }
     @Test fun revisesOneComposingRangeWithoutFinalDuplication() {
         val writer = LiveInsertion(AiSelection(4, 4, ""))
         val writes = mutableListOf<String>()

@@ -1,44 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Odicto native palette, night: the EduDojo dark theme (graphite surfaces, warm off-white text, pale jade). Same names as the day file. -->
+<!-- Odicto native palette, night: "Botanical Obsidian". Green-black deck, milled keycaps with a dark underside
+     lip and a whisper top glint, house emerald ink, house forest action fill. Same names as the day file. -->
 <resources>
-    <color name="odicto_canvas">#FF17191C</color>
-    <color name="odicto_keyboard_background">#FF17191C</color>
-    <color name="odicto_accent">#FF8EDCBB</color>
-    <color name="odicto_toolbar_icon">#FFE7E5DF</color>
-    <color name="odicto_text_strong">#FFF2F2EC</color>
-    <color name="odicto_text_muted">#FFB2B5B5</color>
-    <color name="odicto_divider">#FF3B4044</color>
-    <color name="odicto_panel_card">#FF212326</color>
-    <color name="odicto_panel_card_selected">#FF303438</color>
-    <color name="odicto_panel_pill_selected">#FF303438</color>
-    <color name="odicto_surface_raised">#FF282B2E</color>
-    <color name="odicto_selected_fill">#FF282B2E</color>
-    <color name="odicto_key_normal">#FF303438</color>
-    <color name="odicto_key_function">#FF232629</color>
-    <color name="odicto_key_pressed">#FF4A5055</color>
-    <color name="odicto_key_accent">#FF2A745D</color>
-    <color name="odicto_on_accent">#FFF2F2EC</color>
-    <color name="odicto_key_disabled">#66303438</color>
-    <color name="odicto_key_label">#FFE7E5DF</color>
-    <color name="odicto_key_label_disabled">#FF8A9294</color>
-    <color name="odicto_popup_fill">#FF1F2326</color>
-    <color name="odicto_popup_edge">#FF4A5055</color>
-    <color name="odicto_bubble_fill">#E03B4044</color>
-    <color name="odicto_bubble_shade">#33000000</color>
-    <color name="odicto_strip_fill">#F0303438</color>
-    <color name="odicto_strip_selected">#F04A5055</color>
-    <color name="odicto_strip_selected_ink">#FFF2F2EC</color>
-    <color name="odicto_space_tick">#FF737C80</color>
-    <color name="odicto_space_cue">#FF566064</color>
-    <color name="odicto_press_fill">#1FFFFFFF</color>
-    <color name="odicto_hairline">#1FFFFFFF</color>
-    <color name="odicto_card_stroke">#24FFFFFF</color>
-    <color name="odicto_danger">#FFF2A39B</color>
-    <color name="odicto_on_danger">#FF17191C</color>
-    <color name="odicto_success">#FF8EDCBB</color>
-    <color name="odicto_on_success">#FF17191C</color>
-    <color name="odicto_paste_fill">#FF1C2723</color>
-    <color name="odicto_paste_stroke">#FF2F5B4B</color>
-    <color name="odicto_paste_close">#FF8A9294</color>
-    <color name="odicto_switch_track_on">#668EDCBB</color>
+    <color name="odicto_canvas">#FF0E1412</color>
+    <color name="odicto_keyboard_background">#FF0E1412</color>
+    <color name="odicto_accent">#FF3DDC9F</color>
+    <color name="odicto_toolbar_icon">#FFECEFEA</color>
+    <color name="odicto_text_strong">#FFECEFEA</color>
+    <color name="odicto_text_muted">#FFA3B0AA</color>
+    <color name="odicto_divider">#FF26302C</color>
+    <color name="odicto_panel_card">#FF151D1A</color>
+    <color name="odicto_panel_card_selected">#FF22302B</color>
+    <color name="odicto_panel_pill_selected">#FF22302B</color>
+    <color name="odicto_surface_raised">#FF1D2924</color>
+    <color name="odicto_selected_fill">#FF1D2E27</color>
+    <color name="odicto_key_normal">#FF1D2824</color>
+    <!-- One step above the brief's #151E1B: that shade sat at 1.09:1 on the deck, under the 1.1:1 floor. -->
+    <color name="odicto_key_function">#FF17211D</color>
+    <color name="odicto_key_pressed">#FF2C3E37</color>
+    <!-- Keycap underside lips, one per key family, and the top rim glint. -->
+    <color name="odicto_key_shadow">#FF060A09</color>
+    <color name="odicto_key_function_shadow">#FF080D0B</color>
+    <color name="odicto_key_accent_shadow">#FF0F362B</color>
+    <color name="odicto_key_highlight">#1AECEFEA</color>
+    <color name="odicto_key_accent">#FF1E5B49</color>
+    <color name="odicto_on_accent">#FFFAF9F5</color>
+    <color name="odicto_key_disabled">#661D2824</color>
+    <color name="odicto_key_label">#FFECEFEA</color>
+    <color name="odicto_key_label_disabled">#FF6F7F78</color>
+    <!-- The hold-symbol hint in a key corner: 5.1:1 on a letter key. -->
+    <color name="odicto_key_hint">#FF879A92</color>
+    <color name="odicto_popup_fill">#FF1A2521</color>
+    <color name="odicto_popup_edge">#FF31443C</color>
+    <color name="odicto_bubble_fill">#F2243530</color>
+    <color name="odicto_bubble_shade">#40000000</color>
+    <color name="odicto_strip_fill">#F01D2824</color>
+    <color name="odicto_strip_selected">#F02C3E37</color>
+    <color name="odicto_strip_selected_ink">#FFECEFEA</color>
+    <color name="odicto_space_tick">#FF5E6F68</color>
+    <color name="odicto_space_cue">#FF4A5953</color>
+    <color name="odicto_press_fill">#1AECEFEA</color>
+    <color name="odicto_hairline">#1FECEFEA</color>
+    <color name="odicto_card_stroke">#24ECEFEA</color>
+    <color name="odicto_danger">#FFE5866B</color>
+    <color name="odicto_on_danger">#FF0E1412</color>
+    <color name="odicto_success">#FF3DDC9F</color>
+    <color name="odicto_on_success">#FF0E1412</color>
+    <color name="odicto_paste_fill">#FF142720</color>
+    <color name="odicto_paste_stroke">#FF275343</color>
+    <color name="odicto_paste_close">#FF879A92</color>
+    <color name="odicto_switch_track_on">#663DDC9F</color>
+    <!-- The glide (swipe) typing trail under the finger: translucent emerald, the accent of this theme. -->
+    <color name="odicto_glide_trail">#CC3DDC9F</color>
+    <!-- Keyboard chrome: the Raw | AI | Live channel, the deck's top hairline, the utility dock and the status pill. -->
+    <color name="odicto_toolbar_track">#FF151E1B</color>
+    <color name="odicto_deck_border">#FF22302B</color>
+    <color name="odicto_dock_surface">#FF151E1B</color>
+    <color name="odicto_dock_stroke">#FF26342F</color>
+    <color name="odicto_dock_divider">#FF26342F</color>
+    <color name="odicto_dock_active_fill">#FF1B362C</color>
+    <color name="odicto_status_pill_fill">#FF15251F</color>
+    <color name="odicto_status_pill_stroke">#FF244538</color>
 </resources>

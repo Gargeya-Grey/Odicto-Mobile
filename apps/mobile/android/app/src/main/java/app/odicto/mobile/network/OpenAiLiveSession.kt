@@ -16,6 +16,10 @@ internal class OpenAiLiveSession(
     private val editor: Long,
     private val factory: WebSocket.Factory,
     private val event: (JSONObject) -> Unit,
+    /** Hindi in Latin script: a transcription prompt, plus on-device transliteration of every delta and final. */
+    private val hinglishOutput: Boolean = false,
+    /** Sent with the Hinglish prompt only. */
+    private val vocabularyHints: List<String> = emptyList(),
 ) {
     private val resampler = LivePcmResampler()
     private var socket: WebSocket? = null
@@ -52,7 +56,7 @@ internal class OpenAiLiveSession(
     @Synchronized private fun opened(webSocket: WebSocket) {
         if (cancelled || terminal) { webSocket.cancel(); return }
         socket = webSocket
-        if (!webSocket.send(setup(model).toString())) failure("OpenAI Live connection closed.")
+        if (!webSocket.send(setup(model, prompt(hinglishOutput, vocabularyHints)).toString())) failure("OpenAI Live connection closed.")
     }
 
     @Synchronized fun sendAudio(bytes: ByteArray, count: Int): Boolean {
@@ -120,7 +124,7 @@ internal class OpenAiLiveSession(
                     if (!acceptItem(item)) return
                     interim += message.optString("delta")
                     if (interim.length > 100_000) { failure("Transcript limit reached."); return }
-                    if (interim.isNotBlank()) emit(JSONObject().put("type", "interim").put("text", interim))
+                    if (interim.isNotBlank()) emit(JSONObject().put("type", "interim").put("text", hinglish(interim)))
                 }
                 "conversation.item.input_audio_transcription.completed" -> {
                     if (!ready) return
@@ -148,7 +152,7 @@ internal class OpenAiLiveSession(
     private fun completeIfMatched() {
         val final = pendingFinal ?: return
         if (!finishing || committedItem != final.first) return
-        val text = final.second.trim()
+        val text = hinglish(final.second.trim())
         if (text.isBlank()) { failure("No speech heard. Try again."); return }
         terminal = true
         emit(JSONObject().put("type", "final").put("text", text))
@@ -158,6 +162,9 @@ internal class OpenAiLiveSession(
     }
 
     private fun emit(value: JSONObject) { if (!cancelled) event(value) }
+
+    /** Deltas can split a Devanagari word, so the whole interim is converted each time, never a single delta. */
+    private fun hinglish(text: String) = if (hinglishOutput) HinglishTransliterator.toHinglish(text) else text
 
     @Synchronized private fun failure(message: String) {
         if (terminal || cancelled) return
@@ -173,9 +180,20 @@ internal class OpenAiLiveSession(
     }
 
     companion object {
-        fun setup(model: String): JSONObject = JSONObject().put("type", "session.update").put("session", JSONObject()
+        const val HINGLISH_PROMPT = "Write Hindi speech in natural Romanized Hinglish (Latin script) with proper punctuation, " +
+            "for example: Haan, main kal aaunga, theek hai?"
+
+        /** The transcription prompt: empty unless Hinglish is on, then the cue and any saved vocabulary. */
+        fun prompt(hinglish: Boolean, hints: List<String>): String {
+            if (!hinglish) return ""
+            val vocabulary = app.odicto.mobile.storage.VocabularyHints.prompt(hints)
+            return if (vocabulary.isEmpty()) HINGLISH_PROMPT else "$HINGLISH_PROMPT Vocabulary: $vocabulary."
+        }
+
+        fun setup(model: String, prompt: String = ""): JSONObject = JSONObject().put("type", "session.update").put("session", JSONObject()
             .put("type", "transcription").put("audio", JSONObject().put("input", JSONObject()
                 .put("format", JSONObject().put("type", "audio/pcm").put("rate", 24000))
-                .put("transcription", JSONObject().put("model", model)).put("turn_detection", JSONObject.NULL))))
+                .put("transcription", JSONObject().put("model", model).apply { if (prompt.isNotEmpty()) put("prompt", prompt) })
+                .put("turn_detection", JSONObject.NULL))))
     }
 }
