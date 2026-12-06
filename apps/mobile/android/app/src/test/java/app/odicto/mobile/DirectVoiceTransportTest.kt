@@ -562,6 +562,14 @@ class DirectVoiceTransportTest {
         assertEquals("en", DirectVoiceTransport.whisperLanguage("en", false))
     }
 
+    @Test fun formatPromptForbidsDashesAndCleanFormattedStripsStrayEmAndEnDashes() {
+        assertTrue(DirectVoiceTransport.FORMAT_PROMPT.contains("em-dashes"))
+        assertTrue(DirectVoiceTransport.FORMAT_PROMPT.contains("en-dashes"))
+        assertEquals("First thought, second thought.", DirectVoiceTransport.cleanFormatted("First thought — second thought."))
+        assertEquals("First thought, second thought.", DirectVoiceTransport.cleanFormatted("First thought—second thought."))
+        assertEquals("Expect 10-20 minutes, maybe less.", DirectVoiceTransport.cleanFormatted("Expect 10–20 minutes – maybe less."))
+    }
+
     @Test fun hinglishAiModeAddsTheRuleButSendsTheOriginalWordsToTheAnswerModel() {
         for (provider in listOf("gemini", "openrouter")) {
             val reply = if (provider == "gemini") "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Theek hai\"}]}}]}"
