@@ -27,11 +27,14 @@ export function AndroidOnboarding({
   status = null,
   onRefresh = () => undefined,
   note = true,
+  heading = true,
 }: {
   status?: OnboardingStatus | null;
   onRefresh?: () => Promise<void> | void;
   /** Show the protected-fields sentence under the list. */
   note?: boolean;
+  /** Show the "Android setup" label. Off where the page title already says it. */
+  heading?: boolean;
 }) {
   const [optionalOpen, setOptionalOpen] = useState(false);
   if (!onboarding.supported) return null;
@@ -127,8 +130,8 @@ export function AndroidOnboarding({
 
   return (
     <section className="voice-section" id="voice-setup">
-      <SectionLabel id="voice-setup-title" title="Android setup" />
-      <Group labelledBy="voice-setup-title">
+      {heading && <SectionLabel id="voice-setup-title" title="Android setup" />}
+      <Group labelledBy={heading ? 'voice-setup-title' : undefined}>
         {status === null && (
           <li className="voice-row">
             <p className="voice-row-note">Checking setup…</p>

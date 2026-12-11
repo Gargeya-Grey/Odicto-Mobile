@@ -52,5 +52,5 @@ export function missingKeyLine(settings: KeySettings | null): string | null {
   };
   const missing = requiredKeys(settings).filter((name) => !saved[name]);
   if (missing.length === 0) return null;
-  return `${MODE_NAME[settings.mode]} needs your ${missing.join(' and ')} key. Save it below.`;
+  return `${MODE_NAME[settings.mode]} needs your ${missing.join(' and ')} key.`;
 }

@@ -55,9 +55,7 @@ describe('missingKeyLine', () => {
   });
 
   it('asks for the Gemini key in Raw until it is saved', () => {
-    expect(missingKeyLine(none)).toBe(
-      'Raw needs your Gemini key. Save it below.',
-    );
+    expect(missingKeyLine(none)).toBe('Raw needs your Gemini key.');
     expect(missingKeyLine({ ...none, geminiKeySet: true })).toBeNull();
   });
 
@@ -66,11 +64,9 @@ describe('missingKeyLine', () => {
       expect(missingKeyLine({ ...none, mode })).not.toMatch(/groq/i);
     }
     const groq = { ...none, speechProvider: 'groq' as const };
-    expect(missingKeyLine(groq)).toBe(
-      'Raw needs your Groq key. Save it below.',
-    );
+    expect(missingKeyLine(groq)).toBe('Raw needs your Groq key.');
     expect(missingKeyLine({ ...groq, mode: 'ai' })).toBe(
-      'AI needs your Groq and Gemini key. Save it below.',
+      'AI needs your Groq and Gemini key.',
     );
     expect(missingKeyLine({ ...groq, groqKeySet: true })).toBeNull();
     expect(
@@ -81,7 +77,7 @@ describe('missingKeyLine', () => {
   it('names every missing key in AI mode', () => {
     expect(
       missingKeyLine({ ...none, mode: 'ai', provider: 'openrouter' }),
-    ).toBe('AI needs your Gemini and OpenRouter key. Save it below.');
+    ).toBe('AI needs your Gemini and OpenRouter key.');
     expect(
       missingKeyLine({
         ...none,
@@ -89,7 +85,7 @@ describe('missingKeyLine', () => {
         provider: 'openrouter',
         geminiKeySet: true,
       }),
-    ).toBe('AI needs your OpenRouter key. Save it below.');
+    ).toBe('AI needs your OpenRouter key.');
   });
 
   it('checks the OpenAI key for OpenAI Live', () => {
@@ -100,6 +96,6 @@ describe('missingKeyLine', () => {
         liveProvider: 'openai',
         geminiKeySet: true,
       }),
-    ).toBe('Live needs your OpenAI key. Save it below.');
+    ).toBe('Live needs your OpenAI key.');
   });
 });

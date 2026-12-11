@@ -22,7 +22,7 @@ Pop-Location
 adb devices -l
 ```
 
-Select one authorized device serial. Inspect `adb -s $serial shell pm path app.odicto.mobile.debug` before installing. If the package already exists, stop unless replacing that installation is authorized. On an empty dedicated target, install `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` with `adb -s $serial install <apk-path>`, then launch it with `adb -s $serial shell am start -n app.odicto.mobile.debug/app.odicto.mobile.MainActivity`. Use the Home setup rows to enable and select the keyboard if the journey needs it. The app is ready when Home renders and the setup state is visible. Provider journeys also require the user to enter the appropriate key privately in Settings > Connections; never read or record its value.
+Select one authorized device serial. Inspect `adb -s $serial shell pm path app.odicto.mobile.debug` before installing. If the package already exists, stop unless replacing that installation is authorized. On an empty dedicated target, install `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` with `adb -s $serial install <apk-path>`, then launch it with `adb -s $serial shell am start -n app.odicto.mobile.debug/app.odicto.mobile.MainActivity`. Use the Home setup rows to enable and select the keyboard if the journey needs it. The app is ready when Home renders and the setup state is visible. Provider journeys also require the user to enter the appropriate key privately in Settings > API keys; never read or record its value.
 
 ## Doctor
 
