@@ -2,4 +2,6 @@
 <resources>
     <!-- Dark status/navigation icons are for a light canvas; the night file turns them light. -->
     <bool name="odicto_light_bars">true</bool>
+    <!-- Quick-settings tiles exist from Android 7; values-v24 turns this on. -->
+    <bool name="odicto_has_tiles">false</bool>
 </resources>

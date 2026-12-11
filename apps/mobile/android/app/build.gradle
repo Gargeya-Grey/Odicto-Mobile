@@ -11,8 +11,8 @@ android {
         applicationId "app.odicto.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "1.10.1"
+        versionCode 16
+        versionName "1.11.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -97,3 +97,21 @@ try {
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
+
+// The settings screen is the web build in apps/mobile/dist. A phone build made without `npm run build` and
+// `npm run android:sync` carries the old screen beside new native code, and nothing else reports it.
+tasks.register('checkWebAssets') {
+    def sources = fileTree('../..') {
+        include 'src/**', 'index.html', 'package.json', 'vite.config.ts'
+        exclude '**/*.test.*'
+    }
+    def built = file('../../dist/index.html')
+    def packaged = file('src/main/assets/public/index.html')
+    doLast {
+        if (!built.exists() || sources.files.any { it.lastModified() > built.lastModified() })
+            throw new GradleException('The web build is missing or older than apps/mobile/src. Run `npm run build` and `npm run android:sync` from the repository root, then build again.')
+        if (!packaged.exists() || built.text != packaged.text)
+            throw new GradleException('The Android project holds an old web build. Run `npm run android:sync` from the repository root, then build again.')
+    }
+}
+preBuild.dependsOn 'checkWebAssets'

@@ -1,0 +1,83 @@
+# Pairs NOT used by the lookup: the Devanagari spelling is also a Hindi word, or it can be two English words.
+# Format: <devanagari token><TAB><english><TAB><reason>.
+बस	bus	Hindi: enough, only
+कम	come	Hindi: less, few
+मोर	more	Hindi: peacock
+इन	in	Hindi prefix and plural marker
+वन	one	Hindi: forest
+आई	I	Hindi: came (feminine); also eye
+पी	P	Hindi: drink; also letter P
+दे	they	Hindi: give
+देन	then	Hindi: gift, loan
+बाल	ball	Hindi: hair, child
+काल	call	Hindi: time, death
+माल	mall	Hindi: goods
+मन	man	Hindi: mind
+सन	sun	Hindi: year; also son
+पर	per	Hindi: on, but
+गम	gum	Hindi: sorrow
+रन	run	Hindi: battle; also run (cricket)
+हम	hum	Hindi: we
+दम	dam	Hindi: breath
+पल	pull	Hindi: moment
+चल	chill	Hindi: walk, go
+मिल	mill	Hindi: meet
+हाल	hall	Hindi: condition
+बार	bar	Hindi: time, instance
+पार	par	Hindi: across
+लाल	lal	Hindi: red
+डर	dare	Hindi: fear
+डाल	doll	Hindi: branch
+टी	tea	Hindi: none, but a bare letter T; tea or T
+सी	see	Hindi: none, but a bare letter C; see, sea or C. excluded as a bare letter, so see has no main-file entry
+बी	be	bare letter B; be or bee
+जी	G	Hindi: respectful suffix
+के	K	Hindi: of
+ए	a	Hindi: vocative; letter A
+ओ	O	Hindi: vocative
+सो	so	Hindi: sleep
+या	ya	Hindi: or
+सब	sub	Hindi: all
+अब	ab	Hindi: now
+कब	cab	Hindi: when
+जब	job	Hindi: when
+कल	cal	Hindi: tomorrow, yesterday
+फन	fun	Hindi: hood of a snake; also fun
+गोल	goal	Hindi: round
+रो	row	Hindi: cry
+बेटा	beta	Hindi: son
+हू	who	Hindi: am (misspelling of हूँ)
+हे	hey	Hindi: vocative
+पे	pay	Hindi: on (colloquial postposition)
+पास	pass	Hindi: near
+पुल	pull	Hindi: bridge
+फूल	full	Hindi: flower
+आर	are	Hindi: an interjection; also letter R
+कट	cut	Hindi: cut (verb stem)
+लेन	lane	Hindi: take (as in len-den)
+बेल	bell	Hindi: vine, wood-apple; also bail
+वार	war	Hindi: attack, weekday
+टोप	top	Hindi: hat
+बास	boss	Hindi: smell
+सून	soon	Marathi: daughter-in-law
+कोट	quote	Hindi: coat, fort; also quote
+कफ	cough	Hindi: phlegm
+सफर	suffer	Hindi: journey
+वे	way	Hindi: they
+किस	kiss	Hindi: which
+पेट	pet	Hindi: stomach
+सारी	sorry	Hindi: all (feminine)
+गाय	guy	Hindi: cow
+बीच	beach	Hindi: middle, between
+हर	her	Hindi: every
+वर	were	Hindi: groom, boon
+मे	may	common misspelling of में
+सम	some	Hindi: equal
+मच	much	Hindi: to be in an uproar
+फार	far	rare in Hindi, but Marathi: far
+लो	low	Hindi: take (imperative)
+अस	us	Hindi: dialect form
+ही	he	Hindi: emphasis particle
+हैं	has	Hindi: are
+गो	go	Hindi prefix: cow
+हार	hard	Hindi: defeat, necklace

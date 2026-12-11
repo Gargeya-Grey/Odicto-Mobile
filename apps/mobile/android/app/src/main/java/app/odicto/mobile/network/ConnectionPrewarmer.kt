@@ -10,7 +10,8 @@ import okhttp3.Response
 import java.io.IOException
 
 /**
- * Opens the provider connection while the user is still speaking, so the upload after release skips DNS, TCP and TLS.
+ * Opens the answer provider's connection while the user is still speaking, so the answer request skips DNS, TCP and
+ * TLS. Google needs none: the streamed speech request opens that connection when the recording starts.
  *
  * Privacy: [DirectVoiceTransport.open] is the only caller, so a warm-up happens only after the user starts a recording,
  * never while the app is idle. The request is a bare HEAD to the provider's root: no API key, no custom header, no
@@ -50,7 +51,6 @@ class ConnectionPrewarmer internal constructor(
 
     companion object {
         const val MIN_INTERVAL_MS = 20_000L
-        const val GROQ = "https://api.groq.com/"
         const val GEMINI = "https://generativelanguage.googleapis.com/"
         const val OPENROUTER = "https://openrouter.ai/"
         val shared: ConnectionPrewarmer by lazy { ConnectionPrewarmer() }

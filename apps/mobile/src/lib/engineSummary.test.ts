@@ -38,16 +38,16 @@ describe('compactModelName', () => {
   });
 
   it('drops extra suffixes on request', () => {
-    expect(compactModelName('gemini-3.5-transcribe-live', ['live'])).toBe(
-      'gemini-3.5-transcribe',
+    expect(compactModelName('vendor/some-model-live', ['live'])).toBe(
+      'some-model',
     );
   });
 });
 
 describe('engineLabel', () => {
-  it('names the fixed Raw pipeline', () => {
+  it('names the fixed Raw speech model', () => {
     expect(engineLabel(base)).toBe(RAW_ENGINE);
-    expect(RAW_ENGINE).toBe('whisper-v3 · gpt-oss-120b');
+    expect(RAW_ENGINE).toBe('gemini-transcribe-1');
   });
 
   it('names the AI provider and a compact model', () => {
@@ -69,8 +69,15 @@ describe('engineLabel', () => {
 
   it('names the Live provider and model', () => {
     expect(engineLabel({ ...base, mode: 'live' })).toBe(
-      'Gemini Live · gemini-3.5-transcribe',
+      'Gemini Live · gemini-transcribe-live-1',
     );
+    expect(
+      engineLabel({
+        ...base,
+        mode: 'live',
+        liveModel: 'gemini-transcribe-live-1',
+      }),
+    ).toBe('Gemini Live · gemini-transcribe-live-1');
     expect(
       engineLabel({
         ...base,
@@ -82,6 +89,16 @@ describe('engineLabel', () => {
     expect(engineLabel({ ...base, mode: 'live', liveProvider: 'openai' })).toBe(
       'OpenAI Live · gpt-live-transcribe',
     );
+  });
+
+  it('reads the retired Gemini Live id as the current model', () => {
+    expect(
+      engineLabel({
+        ...base,
+        mode: 'live',
+        liveModel: 'gemini-3.5-transcribe-live',
+      }),
+    ).toBe('Gemini Live · gemini-transcribe-live-1');
   });
 });
 

@@ -31,10 +31,11 @@ internal class DelayedEditorReplayFixture(initial: String) : AutoCloseable {
 
     init { restart() }
 
-    fun restart(type: Int = InputType.TYPE_CLASS_TEXT, editorPackage: String? = null) {
+    fun restart(type: Int = InputType.TYPE_CLASS_TEXT, editorPackage: String? = null, options: Int = 0) {
         notified = connection.cursor
         controller.onStartInput(EditorInfo().apply {
             inputType = type
+            imeOptions = options
             packageName = editorPackage
             initialSelStart = connection.cursor
             initialSelEnd = connection.selectionEnd
@@ -67,9 +68,10 @@ internal class DelayedEditorReplayFixture(initial: String) : AutoCloseable {
     }
     fun tap(key: String) { press(key); release(key) }
 
-    fun twoThumbs(first: String, second: String, primaryFirst: Boolean, remainingHoldMs: Long = 10) {
+    fun twoThumbs(first: String, second: String, primaryFirst: Boolean, remainingHoldMs: Long = 10, beforeSecondMs: Long = 10,
+                  slideFirstTo: Pair<Float, Float>? = null) {
         downTime = SystemClock.uptimeMillis()
-        val a = center(first)
+        var a = center(first)
         val b = center(second)
         fun send(action: Int, ids: List<Int>) {
             val properties = ids.map { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
@@ -81,7 +83,8 @@ internal class DelayedEditorReplayFixture(initial: String) : AutoCloseable {
             try { keyboard.dispatchTouchEvent(event) } finally { event.recycle() }
         }
         send(MotionEvent.ACTION_DOWN, listOf(7))
-        advance(10, notify = false)
+        advance(beforeSecondMs, notify = false)
+        if (slideFirstTo != null) { a = slideFirstTo; send(MotionEvent.ACTION_MOVE, listOf(7)) }
         send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), listOf(7, 12))
         advance(10, notify = false)
         send(MotionEvent.ACTION_MOVE, listOf(7, 12))
@@ -116,6 +119,11 @@ internal class DelayedEditorReplayFixture(initial: String) : AutoCloseable {
         var finishCompositionCalls = 0
         var delay = 90L
         var metadata = true
+        /** False answers the way the platform's default `getSurroundingText` does: the text, with offset -1. */
+        var absolute = true
+        /** The editor actions (Done, Send) the keyboard asked for. */
+        val actions = mutableListOf<Int>()
+        override fun performEditorAction(actionCode: Int): Boolean { actions += actionCode; return true }
         var readable = true
         var readText = initial
         var readCursor = initial.length
@@ -161,7 +169,7 @@ internal class DelayedEditorReplayFixture(initial: String) : AutoCloseable {
             if (!metadata || !readable) return null
             val from = (minOf(readCursor, readEnd) - beforeLength).coerceAtLeast(0)
             val to = (maxOf(readCursor, readEnd) + afterLength).coerceAtMost(readText.length)
-            return SurroundingText(readText.substring(from, to), readCursor - from, readEnd - from, from)
+            return SurroundingText(readText.substring(from, to), readCursor - from, readEnd - from, if (absolute) from else -1)
         }
         override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
             if (throwOnCommit) throw IllegalStateException("Synthetic commit failure")

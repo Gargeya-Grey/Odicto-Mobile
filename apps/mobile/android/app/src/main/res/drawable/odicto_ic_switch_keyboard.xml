@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- switch keyboard: globe with one meridian and an equator -->
+<!-- switch keyboard: the globe every keyboard uses for this. Outline, one meridian, two parallels. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M3.75,12 A8.25,8.25 0 1 0 20.25,12 A8.25,8.25 0 1 0 3.75,12 Z" />
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M12,3.75 A3.6,8.25 0 0 1 12,20.25 A3.6,8.25 0 0 1 12,3.75 Z" />
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M3.75,12 H20.25" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3.5,12 A8.5,8.5 0 1 0 20.5,12 A8.5,8.5 0 1 0 3.5,12 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12,3.5 C9.4,6 8.3,8.8 8.3,12 C8.3,15.2 9.4,18 12,20.5 C14.6,18 15.7,15.2 15.7,12 C15.7,8.8 14.6,6 12,3.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4.3,9.1 H19.7 M4.3,14.9 H19.7" />
 </vector>

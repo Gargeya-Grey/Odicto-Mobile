@@ -51,7 +51,9 @@
         </service>
         <service
             android:name=".overlay.PauseTileService"
+            android:enabled="@bool/odicto_has_tiles"
             android:exported="true"
+            tools:targetApi="24"
             android:icon="@drawable/ic_launcher_foreground"
             android:label="@string/pause_tile_active"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"

@@ -24,6 +24,28 @@ class HttpClientsTest {
         assertFalse(HttpClients.voice.followSslRedirects)
     }
 
+    @Test fun theGeminiClientsShareThePoolAndKeepTheirOwnLimits() {
+        for (client in listOf(HttpClients.transcribe, HttpClients.transcribeStream, HttpClients.geminiLive)) {
+            assertSame(HttpClients.shared.connectionPool, client.connectionPool)
+            assertSame(HttpClients.shared.dispatcher, client.dispatcher)
+            assertFalse(client.followRedirects)
+            assertFalse(client.followSslRedirects)
+        }
+        // Repeat requests: the transcriber gives each call its own limit out of one budget, so the client has none.
+        assertEquals(0, HttpClients.transcribe.callTimeoutMillis)
+        assertEquals(15_000, HttpClients.transcribe.writeTimeoutMillis)
+        assertEquals(0, HttpClients.transcribe.pingIntervalMillis)
+        // The streamed upload lasts as long as the recording: no call limit, but each read and write has one.
+        assertEquals(0, HttpClients.transcribeStream.callTimeoutMillis)
+        assertEquals(20_000, HttpClients.transcribeStream.readTimeoutMillis)
+        assertTrue(HttpClients.transcribeStream.writeTimeoutMillis in 1..30_000)
+        assertEquals(10_000, HttpClients.transcribeStream.connectTimeoutMillis)
+        assertEquals(0, HttpClients.transcribeStream.pingIntervalMillis)
+        // Gemini Live pings fast, so a dead link is found in seconds; OpenAI Live keeps its slower ping.
+        assertEquals(8_000, HttpClients.geminiLive.pingIntervalMillis)
+        assertEquals(20_000, HttpClients.live.pingIntervalMillis)
+    }
+
     @Test fun phaseTimingsLogHostAndDurationsButNeverContent() {
         val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = OkHttpClient.Builder().eventListenerFactory { PhaseTimings { lines.add(it) } }.build()

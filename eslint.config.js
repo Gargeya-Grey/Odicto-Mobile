@@ -10,7 +10,6 @@ export default tseslint.config(
       '**/node_modules/**',
       'apps/mobile/android/**',
       'work/**',
-      'apps/api/legacy-server.ts',
     ],
   },
   js.configs.recommended,

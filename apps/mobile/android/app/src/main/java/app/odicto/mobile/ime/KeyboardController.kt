@@ -70,6 +70,8 @@ class KeyboardController(
     private var fadeNextEmojiPage = false
     private val editorTail = EditorTail()
     private var enterKind = ImeActions.Kind.NEWLINE
+    /** The field takes more than one line, so a hold on its action key types a new line. */
+    private var enterNewLine = false
     private var deleteBurst = false
     private var deleteConnection: InputConnection? = null
     private val editorSession = EditorSessionState()
@@ -150,8 +152,7 @@ class KeyboardController(
             view.setDragListener(::onSpaceDrag) { gestureAllowed() }
         }
         listOf(R.id.ime_keyboard_toggle, R.id.ime_undo, R.id.ime_polish).forEach { PressSurface.styleIcon(root.findViewById(it)) }
-        functionRow.background = PressSurface.dockCapsule(functionRow)
-        for (index in 0 until functionRow.childCount) PressSurface.styleDockIcon(functionRow.getChildAt(index))
+        for (index in 0 until functionRow.childCount) (functionRow.getChildAt(index) as? ImageButton)?.let(PressSurface::styleRailIcon)
         functionRow.findViewById<ImageButton>(R.id.function_mic).setOnClickListener { toggleVoice() }
         functionRow.findViewById<ImageButton>(R.id.function_emoji).setOnClickListener { toggleEmoji() }
         functionRow.findViewById<ImageButton>(R.id.function_clipboard).setOnClickListener { toggleClipboard() }
@@ -177,15 +178,14 @@ class KeyboardController(
         val mic = functionRow.findViewById<View>(R.id.function_mic) ?: return
         val stripVisible = voiceControl?.visibility == View.VISIBLE
         mic.visibility = if (stripVisible) View.GONE else View.VISIBLE
-        functionRow.background?.invalidateSelf()
     }
 
     /**
-     * The open panel's dock segment glows: the selected fill fades in under it and its icon turns to the accent ink.
-     * [active] null puts every segment back to rest.
+     * The open panel's rail button is lit: the selected tile fades in under it and its icon turns to the accent ink.
+     * [active] null puts every button back to rest.
      */
     private fun markDock(active: View?) {
-        val rest = context.getColor(R.color.odicto_toolbar_icon)
+        val rest = context.getColor(R.color.odicto_rail_icon)
         val lit = context.getColor(R.color.odicto_accent)
         for (id in listOf(R.id.function_emoji, R.id.function_clipboard)) {
             val button = functionRow.findViewById<ImageButton>(id) ?: continue
@@ -203,7 +203,6 @@ class KeyboardController(
                 start()
             }
         }
-        functionRow.background?.invalidateSelf()
     }
 
     fun onStartInput(info: EditorInfo?) {
@@ -230,7 +229,8 @@ class KeyboardController(
         sentenceCap = if (EditorPolicy.typingAssistPermits(info)) null else false
         enterKind = ImeActions.resolve(info)
         val enterLabel = ImeActions.displayLabel(info, enterKind)
-        keyViews.forEach { it.setEnterAction(enterKind, enterLabel) }
+        enterNewLine = ImeActions.offersNewLine(info, enterKind)
+        keyViews.forEach { it.setEnterAction(enterKind, enterLabel, enterNewLine) }
         show(EditorKeyboard.page(info))
         closePanels()
         hideNotice()
@@ -299,9 +299,11 @@ class KeyboardController(
         if (editorSession.plausible(start, end)) {
             if (start != selectionStart || end != selectionEnd ||
                 oldStart >= 0 && !editorSession.plausible(oldStart, oldEnd)) {
+                // An apparent return to an old position might be a real cursor move. A letter that waits for
+                // its release is dropped (the generation moves on). A letter already typed is kept for its
+                // strip: the release asks the field where the cursor is, and that answer is the only proof.
                 editorSession.ambiguous = true
-                // An apparent return to an old position might be a real cursor move.
-                invalidateHeldLetter()
+                editGeneration++
                 // The glided word may no longer sit before the cursor: retire its choices.
                 if (lastGlide != null) { lastGlide = null; refreshSpelling() }
             }
@@ -451,23 +453,28 @@ class KeyboardController(
                     return
                 }
                 clearSpelling(updateView = false)
+                // The read behind a skipped correction can end in a field that restarted or lost focus.
+                // The space was pressed for the field before that, so it is not typed.
+                if (connectionProvider() !== connection || editorSession.epoch != epoch) return
                 val before = if (assist) editorTail.textBefore(8) { readBefore(connection, TAIL) } else ""
                 if (lastWasSpace && TypingAssist.periodForSecondSpace(before)) {
                     deleteBackwards(connection)
-                    write(connection, ". ")
+                    write(connection, ". ", epoch = epoch)
                     sentenceCap = true
                 } else {
-                    write(connection, " ")
+                    write(connection, " ", epoch = epoch)
                 }
                 lastWasSpace = true
             }
             OdictoKeyboardView.Key.ENTER -> {
                 clearSpelling(updateView = false)
-                        if (enterKind != ImeActions.Kind.NEWLINE && connection.performEditorAction(enterKind.code)) {
+                // A held action key asks for a new line (its spec carries one): the action is not sent then.
+                val newLine = spec.output == "\n" && enterNewLine
+                if (!newLine && enterKind != ImeActions.Kind.NEWLINE && connection.performEditorAction(enterKind.code)) {
                     editorTail.clear()
                     sentenceCap = if (assist) null else false
                 } else {
-                    write(connection, "\n")
+                    write(connection, "\n", epoch = epoch)
                     sentenceCap = assist
                 }
                 lastWasSpace = false
@@ -1354,20 +1361,31 @@ class KeyboardController(
         }
     }
 
-    /** Replaces an immediate letter only when the original editor and committed range still match. */
+    /**
+     * Replaces a letter typed at touch-down with the symbol chosen from its strip. Two things must hold at the
+     * release. The touch still belongs to the same field: no other key, restart or outside edit ended it
+     * ([heldLetter] is this letter). And the field itself proves the letter still sits before the cursor
+     * ([heldProof]): its absolute cursor position is enough alone, so a cursor report that arrived late from a slow
+     * app cannot drop the symbol; a field that gives no absolute position also needs the keyboard's own count to be
+     * undoubted. A refusal says so in the notice line, because the strip showed the symbol as chosen.
+     */
     private fun holdChoice(spec: OdictoKeyboardView.KeySpec): ((String) -> Boolean)? {
         val letter = heldLetter?.takeIf { it.spec === spec } ?: return null
         val connection = letter.connection
         val epoch = editorSession.epoch
         val end = letter.end
-        fun current() = heldLetter === letter && editGeneration == letter.generation && editorSession.epoch == epoch &&
-            !editorSession.ambiguous && connectionProvider() === connection && editorSession.connection === connection &&
+        fun current() = heldLetter === letter && editorSession.epoch == epoch &&
+            connectionProvider() === connection && editorSession.connection === connection &&
             gestureAllowed() && EditorPolicy.typingAssistPermits(service.currentInputEditorInfo ?: editorInfo)
+        fun counted() = editGeneration == letter.generation && !editorSession.ambiguous && selectionStart == end && selectionEnd == end
         if (!current()) return null
         return accept@{ choice ->
             if (choice == letter.text) return@accept true
-            if (!current() || selectionStart != end || selectionEnd != end || !matchesHeldRange(letter)) return@accept false
-            if (!current()) return@accept false
+            val proof = if (current()) heldProof(letter) else HeldProof.NONE
+            if (!current() || proof == HeldProof.NONE || proof == HeldProof.RELATIVE && !counted()) {
+                notice("Couldn't add the symbol. Check the text.")
+                return@accept false
+            }
 
             var batched = false
             var selected = false
@@ -1382,34 +1400,67 @@ class KeyboardController(
                 else if (selected) {
                     // A failed commit may have left the original letter selected. Restore the cursor
                     // only when a fresh read still shows exactly that range.
-                    if (matchesHeldRange(letter, selected = true) && current()) {
+                    if (heldProof(letter, selected = true) != HeldProof.NONE && current()) {
                         runCatching { connection.setSelection(end, end) }
                     }
                     if (current()) onExternalEdit(-1, -1)
                 }
             }
+            if (!accepted) notice("Couldn't add the symbol. Check the text.")
             accepted
         }
     }
 
-    private fun matchesHeldRange(letter: HeldLetter, selected: Boolean = false): Boolean = runCatching {
+    /** What one fresh read of the field proves about a held letter. */
+    private enum class HeldProof {
+        /** The letter is not before the cursor, or the field did not answer. */
+        NONE,
+        /** The letter is before a collapsed cursor; the field gives no absolute position. */
+        RELATIVE,
+        /** The letter is before the cursor, and the cursor is at the position the letter ended at. */
+        ABSOLUTE,
+    }
+
+    /**
+     * Reads the field once. With [selected] the letter must be the selection itself (the state between the two
+     * steps of a replacement) and not the text before a collapsed cursor.
+     */
+    private fun heldProof(letter: HeldLetter, selected: Boolean = false): HeldProof = runCatching {
         val connection = letter.connection
         val length = letter.text.length
         val start = if (selected) letter.end - length else letter.end
+        // A field that gives no position proves the place only by its text. One letter proves little (an equal
+        // letter can stand elsewhere), so the read is compared with all the keyboard knows before the cursor.
+        val known = if (selected) "" else editorTail.knownSuffix()?.takeLast(HELD_CONTEXT)?.takeIf { it.endsWith(letter.text) } ?: letter.text
         if (Build.VERSION.SDK_INT >= 31) {
-            val read = connection.getSurroundingText(if (selected) 0 else length, 0, 0) ?: return@runCatching false
+            val read = connection.getSurroundingText(if (selected) 0 else known.length, 0, 0) ?: return@runCatching HeldProof.NONE
             val from = read.selectionEnd - length
-            read.offset >= 0 && read.offset + read.selectionStart == start &&
-                read.offset + read.selectionEnd == letter.end && from >= 0 && read.selectionEnd <= read.text.length &&
+            val text = from >= 0 && read.selectionEnd <= read.text.length &&
+                read.selectionEnd - read.selectionStart == letter.end - start &&
                 read.text.subSequence(from, read.selectionEnd).toString() == letter.text
+            when {
+                !text -> HeldProof.NONE
+                // The platform's default answer for a field that cannot say where its text starts.
+                read.offset < 0 -> if (selected || read.text.subSequence(0, read.selectionEnd).endsWith(known)) HeldProof.RELATIVE else HeldProof.NONE
+                read.offset + read.selectionStart == start && read.offset + read.selectionEnd == letter.end -> HeldProof.ABSOLUTE
+                else -> HeldProof.NONE
+            }
         } else {
+            val text = (if (selected) connection.getSelectedText(0) else connection.getTextBeforeCursor(length, 0))?.toString() == letter.text
             val read = connection.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = length + 1 }, 0)
-                ?: return@runCatching false
-            read.startOffset >= 0 && read.startOffset + read.selectionStart == start &&
-                read.startOffset + read.selectionEnd == letter.end &&
-                (if (selected) connection.getSelectedText(0) else connection.getTextBeforeCursor(length, 0))?.toString() == letter.text
+            when {
+                !text -> HeldProof.NONE
+                read == null || read.startOffset < 0 -> when {
+                    selected -> HeldProof.RELATIVE
+                    !connection.getSelectedText(0).isNullOrEmpty() -> HeldProof.NONE
+                    connection.getTextBeforeCursor(known.length, 0)?.endsWith(known) == true -> HeldProof.RELATIVE
+                    else -> HeldProof.NONE
+                }
+                read.startOffset + read.selectionStart == start && read.startOffset + read.selectionEnd == letter.end -> HeldProof.ABSOLUTE
+                else -> HeldProof.NONE
+            }
         }
-    }.getOrDefault(false)
+    }.getOrDefault(HeldProof.NONE)
 
     private fun resetCursorWindow() {
         cursorWindow = null
@@ -1496,7 +1547,7 @@ class KeyboardController(
         panel.visibility = View.VISIBLE
         // transitions.dev panel reveal: it rises a few dp as it fades in on the smooth-out curve. Size never animates,
         // and the system animator setting (which "remove animations" turns off) is honoured.
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        if (PressSurface.animationsOn()) {
             panel.alpha = 0f
             panel.translationY = dp(10).toFloat()
             panel.animate().alpha(1f).translationY(0f).setDuration(250L).setInterpolator(PressSurface.SMOOTH_OUT).withLayer().start()
@@ -1716,7 +1767,7 @@ class KeyboardController(
     private fun switchKeyboard() {
         feedback()
         // A dedicated key is the fastest route; the picker covers devices with more than two keyboards.
-        if (service.shouldOfferSwitchingToNextInputMethod()) service.switchToNextInputMethod(false)
+        if (Build.VERSION.SDK_INT >= 28 && service.shouldOfferSwitchingToNextInputMethod()) service.switchToNextInputMethod(false)
         else service.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showInputMethodPicker()
     }
 
@@ -1755,6 +1806,8 @@ class KeyboardController(
     private companion object {
         const val GRID_COLUMNS = 8
         const val DOCK_TINT_MS = 200L
+        /** How much text before the cursor must match before a held letter is replaced in a field that gives no position. */
+        const val HELD_CONTEXT = 24
         const val SURROUNDING = 2048
         const val MAX_DOCUMENT = 100_000
         const val TAIL = 96

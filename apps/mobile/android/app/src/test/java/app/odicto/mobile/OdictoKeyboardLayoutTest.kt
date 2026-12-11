@@ -93,8 +93,9 @@ class OdictoKeyboardLayoutTest {
     @Test fun theToolRowHasNoLayoutKeyUnderTheSpacebar() {
         // A layout key under the spacebar moved the whole keyboard on a near miss.
         val row = inflate().findViewById<LinearLayout>(R.id.function_row)
-        val descriptions = (0 until row.childCount).map { row.getChildAt(it).contentDescription?.toString() }
-        assertEquals(listOf("Hold to speak. Double tap for voice options.", "Emoji", "Clipboard", "Switch to the next keyboard"), descriptions)
+        // The panels are in the left corner, the microphone and the switch in the right corner; a gap lies between.
+        val descriptions = (0 until row.childCount).mapNotNull { row.getChildAt(it).contentDescription?.toString() }
+        assertEquals(listOf("Emoji", "Clipboard", "Hold to speak. Double tap for voice options.", "Switch to the next keyboard"), descriptions)
         assertEquals(0, context.resources.getIdentifier("function_layout", "id", context.packageName))
     }
 

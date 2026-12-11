@@ -118,8 +118,28 @@ internal class EditorSessionState {
     fun acknowledgeTyping(oldStart: Int, oldEnd: Int, start: Int, end: Int): Boolean {
         if (start != end || oldStart < 0 || !plausible(oldStart, oldEnd)) return false
         val index = edits.indexOfLast { it.units == 0 && it.after.start == start && it.after.end == end }
-        if (index < 0 || edits.take(index + 1).any { it.units != 0 }) return false
+        if (index < 0) return acknowledgeTypingStep(oldStart, oldEnd, start)
+        if (edits.take(index + 1).any { it.units != 0 }) return false
         repeat(index + 1) { observed = edits.removeFirst().after }
+        return true
+    }
+
+    /**
+     * A slow app reports each typed letter in turn, and the keyboard is several letters ahead by then. Quick typing
+     * is one pending edit that ends at the newest letter, so a report for a letter before it matches no edit. It is
+     * still progress and not a cursor move when it lies in the same typing run as that edit, is ahead of the last
+     * confirmed cursor, and is itself a step forward from a collapsed cursor that was not behind the confirmed one.
+     * A move back into the typed text (from 4 to 1) is therefore a cursor move. The edit stays pending until its
+     * own report.
+     */
+    private fun acknowledgeTypingStep(oldStart: Int, oldEnd: Int, start: Int): Boolean {
+        if (oldStart != oldEnd || oldStart >= start || oldStart < observed.start) return false
+        val typing = edits.firstOrNull() ?: return false
+        val target = typing.after.start
+        if (typing.units != 0 || target != typing.after.end || start >= target) return false
+        if (observed.start < 0 || observed.start != observed.end || start <= observed.start) return false
+        if (typingRuns.none { start in it && target in it && observed.start in it }) return false
+        observed = Snapshot(start, start, null)
         return true
     }
 

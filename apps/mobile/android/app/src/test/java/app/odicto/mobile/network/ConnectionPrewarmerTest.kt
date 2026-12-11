@@ -31,11 +31,11 @@ class ConnectionPrewarmerTest {
     @Test fun sendsABareHeadToTheOriginWithNoKeyHeaderBodyOrPath() {
         val recorder = Recorder(1)
         val warmer = ConnectionPrewarmer({ recorder.client }, { 0L })
-        assertTrue(warmer.warm("https://api.groq.com/openai/v1/audio/transcriptions?key=secret#x"))
+        assertTrue(warmer.warm("https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent?key=secret#x"))
         assertTrue(recorder.done.await(3, TimeUnit.SECONDS))
         val request = recorder.requests.single()
         assertEquals("HEAD", request.method)
-        assertEquals("https://api.groq.com/", request.url.toString())
+        assertEquals("https://generativelanguage.googleapis.com/", request.url.toString())
         assertEquals("no Authorization, API key or any other header", 0, request.headers.size)
         assertNull(request.header("Authorization"))
         assertNull(request.header("x-goog-api-key"))
@@ -46,17 +46,17 @@ class ConnectionPrewarmerTest {
         val recorder = Recorder(3)
         var now = 1_000_000L
         val warmer = ConnectionPrewarmer({ recorder.client }, { now })
-        assertTrue(warmer.warm(ConnectionPrewarmer.GROQ))
+        assertTrue(warmer.warm(ConnectionPrewarmer.GEMINI))
         now += 5_000
-        assertFalse("inside the window", warmer.warm(ConnectionPrewarmer.GROQ))
-        assertFalse("a different path is the same origin", warmer.warm("https://api.groq.com/openai/v1/chat/completions"))
+        assertFalse("inside the window", warmer.warm(ConnectionPrewarmer.GEMINI))
+        assertFalse("a different path is the same origin", warmer.warm("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
         now += ConnectionPrewarmer.MIN_INTERVAL_MS - 5_001
-        assertFalse("one millisecond short of twenty seconds", warmer.warm(ConnectionPrewarmer.GROQ))
+        assertFalse("one millisecond short of twenty seconds", warmer.warm(ConnectionPrewarmer.GEMINI))
         now += 1
-        assertTrue("twenty seconds later", warmer.warm(ConnectionPrewarmer.GROQ))
-        assertTrue("another origin has its own window", warmer.warm(ConnectionPrewarmer.GEMINI))
+        assertTrue("twenty seconds later", warmer.warm(ConnectionPrewarmer.GEMINI))
+        assertTrue("another origin has its own window", warmer.warm(ConnectionPrewarmer.OPENROUTER))
         assertTrue(recorder.done.await(3, TimeUnit.SECONDS))
-        assertEquals(listOf("api.groq.com", "api.groq.com", "generativelanguage.googleapis.com"), recorder.requests.map { it.url.host }.sorted())
+        assertEquals(listOf("generativelanguage.googleapis.com", "generativelanguage.googleapis.com", "openrouter.ai"), recorder.requests.map { it.url.host }.sorted())
     }
 
     @Test fun warmAllStartsEveryOriginWithoutWaitingForAny() {
@@ -69,7 +69,7 @@ class ConnectionPrewarmerTest {
                 .body("".toResponseBody(null)).build()
         }.build()
         val start = System.nanoTime()
-        ConnectionPrewarmer({ client }, { 0L }).warmAll(listOf(ConnectionPrewarmer.GROQ, ConnectionPrewarmer.OPENROUTER))
+        ConnectionPrewarmer({ client }, { 0L }).warmAll(listOf(ConnectionPrewarmer.GEMINI, ConnectionPrewarmer.OPENROUTER))
         assertTrue("warmAll never blocks the caller", (System.nanoTime() - start) / 1_000_000 < 1_000)
         assertTrue("both HEADs are in flight together", arrived.await(3, TimeUnit.SECONDS))
         gate.countDown()
@@ -81,9 +81,9 @@ class ConnectionPrewarmerTest {
         assertTrue(warmer.warm(ConnectionPrewarmer.OPENROUTER))
         assertTrue(recorder.done.await(3, TimeUnit.SECONDS))
         assertFalse("not a URL", warmer.warm("not a url"))
-        assertFalse("plain HTTP is never warmed", warmer.warm("http://api.groq.com/"))
+        assertFalse("plain HTTP is never warmed", warmer.warm("http://generativelanguage.googleapis.com/"))
         val broken = ConnectionPrewarmer({ throw IllegalStateException("no client") }, { 0L })
-        assertFalse(broken.warm(ConnectionPrewarmer.GROQ))
+        assertFalse(broken.warm(ConnectionPrewarmer.GEMINI))
     }
 
     @Test fun theSharedPrewarmClientUsesTheVoicePoolWithShortTimeouts() {
@@ -91,7 +91,13 @@ class ConnectionPrewarmerTest {
         assertEquals(2_000, HttpClients.prewarm.connectTimeoutMillis)
         assertEquals(2_000, HttpClients.prewarm.callTimeoutMillis)
         assertFalse(HttpClients.prewarm.followRedirects)
-        assertTrue(HttpClients.groqFormat.connectionPool === HttpClients.voice.connectionPool)
-        assertEquals(DirectVoiceTransport.FORMAT_TIMEOUT_MS.toInt(), HttpClients.groqFormat.callTimeoutMillis)
+    }
+
+    @Test fun theRetiredGroqProviderLeavesNoConstantOrClient() {
+        assertTrue(ConnectionPrewarmer::class.java.fields.none { it.name.contains("GROQ", ignoreCase = true) })
+        assertTrue(ConnectionPrewarmer::class.java.declaredFields.none { it.name.contains("GROQ", ignoreCase = true) })
+        assertTrue(HttpClients::class.java.methods.none { it.name.contains("groq", ignoreCase = true) })
+        assertTrue(HttpClients::class.java.declaredFields.none { it.name.contains("groq", ignoreCase = true) })
+        assertTrue(DirectVoiceConfig::class.java.declaredFields.none { it.name.contains("groq", ignoreCase = true) })
     }
 }

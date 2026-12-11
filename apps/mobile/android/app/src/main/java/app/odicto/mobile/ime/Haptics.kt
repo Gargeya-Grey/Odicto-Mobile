@@ -31,7 +31,8 @@ internal object Haptics {
     private class Prepared(
         val context: Context,
         val vibrator: Vibrator?,
-        val effects: Array<VibrationEffect?>,
+        /** `VibrationEffect` values. Typed loosely, because that class does not exist before Android 8. */
+        val effects: Array<Any?>,
         val durations: LongArray,
         val attributes: VibrationAttributes?,
     )
@@ -49,7 +50,7 @@ internal object Haptics {
                 app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             val available = vibrator?.takeIf { it.hasVibrator() }
-            val effects = arrayOfNulls<VibrationEffect>(8)
+            val effects = arrayOfNulls<Any>(8)
             val durations = LongArray(8)
             val attributes = if (Build.VERSION.SDK_INT >= 33) VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build() else null
             val tick = available != null && Build.VERSION.SDK_INT >= 31 && available.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
@@ -59,8 +60,8 @@ internal object Haptics {
                 for (emphasis in EMPHASIS_NONE..EMPHASIS_LONG) {
                     val index = strength * 2 + emphasis
                     durations[index] = duration + if (emphasis == EMPHASIS_LONG) 10L else 0L
-                    if (available == null || Build.VERSION.SDK_INT < 26) continue
-                    effects[index] = if (Build.VERSION.SDK_INT >= 31 && emphasis == EMPHASIS_NONE && (if (strength == LIGHT) tick else click)) {
+                    if (available == null) continue
+                    if (Build.VERSION.SDK_INT >= 26) effects[index] = if (Build.VERSION.SDK_INT >= 31 && emphasis == EMPHASIS_NONE && (if (strength == LIGHT) tick else click)) {
                         val primitive = if (strength == LIGHT) VibrationEffect.Composition.PRIMITIVE_TICK else VibrationEffect.Composition.PRIMITIVE_CLICK
                         VibrationEffect.startComposition().addPrimitive(primitive, if (strength == LIGHT) 0.7f else 1f).compose()
                     } else VibrationEffect.createOneShot(durations[index], amplitude)
@@ -87,9 +88,9 @@ internal object Haptics {
         val requestAt = if (BuildConfig.DEBUG) SystemClock.elapsedRealtimeNanos() else 0L
         try {
             if (Build.VERSION.SDK_INT >= 33) {
-                vibrator.vibrate(state.effects[index]!!, state.attributes!!)
+                vibrator.vibrate(state.effects[index] as VibrationEffect, state.attributes!!)
             } else if (Build.VERSION.SDK_INT >= 26) {
-                vibrator.vibrate(state.effects[index]!!)
+                vibrator.vibrate(state.effects[index] as VibrationEffect)
             } else {
                 @Suppress("DEPRECATION")
                 vibrator.vibrate(state.durations[index])

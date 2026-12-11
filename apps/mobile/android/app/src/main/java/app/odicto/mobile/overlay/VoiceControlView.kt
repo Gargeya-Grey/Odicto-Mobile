@@ -116,7 +116,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         return mic
     }
     private val lock = Icon(context, "lock", "Lock recording hands-free")
-    private val raw = Icon(context, "raw", "Raw transcription with Groq")
+    private val raw = Icon(context, "raw", "Raw transcription")
     private val ai = Icon(context, "ai", "AI answer")
     private val live = Icon(context, "live", "Live transcription")
     private val settings = Icon(context, "settings", "Open Odicto settings")

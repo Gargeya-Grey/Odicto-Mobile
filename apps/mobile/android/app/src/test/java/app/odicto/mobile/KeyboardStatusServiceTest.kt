@@ -48,7 +48,7 @@ class KeyboardStatusServiceTest {
             root.measure(View.MeasureSpec.makeMeasureSpec((width * density).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((maximum * density).toInt(), View.MeasureSpec.AT_MOST))
             root.layout(0, 2000 - root.measuredHeight, root.measuredWidth, 2000)
         }
-        val persistent = children(root).filter { it.contentDescription in listOf("Raw transcription with Groq", "AI answer", "Live transcription") || it.id == R.id.ime_polish || it.id == R.id.function_row }
+        val persistent = children(root).filter { it.contentDescription in listOf("Raw transcription", "AI answer", "Live transcription") || it.id == R.id.ime_polish || it.id == R.id.function_row }
         fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
             (root as ViewGroup).offsetDescendantRectToMyCoords(view, it)
             it.offset(0, -root.height)

@@ -2,6 +2,8 @@
 <!-- The root stays transparent: KeyboardExpansion paints the keyboard surface below the column's
      drawn top, so the collapsed keyboard shows only its top row over the host app. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UseAppTint"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 

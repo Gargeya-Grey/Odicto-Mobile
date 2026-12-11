@@ -4,12 +4,14 @@ import java.text.Normalizer
 
 /**
  * Devanagari to Hinglish (Hindi in Latin script, the way people text it), on the device. Pure Kotlin, no dependencies,
- * stateless and thread-safe.
+ * and thread-safe.
  *
  * - Text with no Devanagari comes back as the same instance, with no allocation.
  * - Only Devanagari changes: English words, numbers, URLs, emojis, punctuation, spaces and line breaks stay verbatim.
  * - Danda and double danda become a full stop (a space before them is dropped); Devanagari digits become 0-9.
  * - Common conversational words come from a curated dictionary ("नहीं" is "nahi", not a letter-by-letter spelling).
+ * - English words that a speech model wrote in Devanagari come back in English spelling ("मीटिंग" is "meeting"), from
+ *   [EnglishLoanwords].
  * - Other words go through a rule engine: consonants with their nukta forms and conjuncts, vowel signs, halant,
  *   anusvara (m before p/ph/b/bh/m, else n), chandrabindu, and Hindi schwa deletion.
  * - A transliterated word at a sentence start (start of the text, or after . ! ? or a line break) is capitalized.
@@ -45,6 +47,18 @@ object HinglishTransliterator {
             if (isWordChar(c)) {
                 var j = i + 1
                 while (j < n && (isWordChar(text[j]) || (text[j] == ZWJ || text[j] == ZWNJ) && j + 1 < n && isWordChar(text[j + 1]))) j++
+                // Two words that are one English expression ("वाई फाई", "वेट लॉस"): the pair is read first.
+                if (j + 1 < n && (text[j] == ' ' || text[j] == '-') && isWordChar(text[j + 1])) {
+                    var k = j + 2
+                    while (k < n && isWordChar(text[k])) k++
+                    val pair = EnglishLoanwords.pair(clean(text.substring(i, j)), clean(text.substring(j + 1, k)))
+                    if (pair != null) {
+                        if (sentenceStart) out.append(pair[0].uppercaseChar()).append(pair, 1, pair.length) else out.append(pair)
+                        sentenceStart = false
+                        i = k
+                        continue
+                    }
+                }
                 val roman = word(text.substring(i, j))
                 if (roman.isNotEmpty()) {
                     if (sentenceStart) out.append(roman[0].uppercaseChar()).append(roman, 1, roman.length) else out.append(roman)
@@ -75,10 +89,15 @@ object HinglishTransliterator {
     /** Letters and signs that make up a Devanagari word; danda, digits and the abbreviation sign are punctuation. */
     private fun isWordChar(c: Char) = c in 'ऀ'..'ॣ' || c in 'ॱ'..'ॿ'
 
+    private fun clean(raw: String): String {
+        val cleaned = if (raw.indexOf(ZWJ) >= 0 || raw.indexOf(ZWNJ) >= 0) raw.replace(ZWNJ.toString(), "").replace(ZWJ.toString(), "") else raw
+        return Normalizer.normalize(cleaned, Normalizer.Form.NFC)
+    }
+
     private fun word(raw: String): String {
-        val cleaned = if (raw.indexOf(ZWJ) >= 0 || raw.indexOf(ZWNJ) >= 0) raw.replace("‌", "").replace("‍", "") else raw
-        val key = Normalizer.normalize(cleaned, Normalizer.Form.NFC)
-        return DICTIONARY[key] ?: rules(key)
+        val key = clean(raw)
+        // A Hindi word first, then an English word in English spelling, then the sound rules.
+        return DICTIONARY[key] ?: EnglishLoanwords.lookup(key) ?: rules(key)
     }
 
     // ---- Rule engine ----

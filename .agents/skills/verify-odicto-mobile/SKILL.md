@@ -11,15 +11,13 @@ This guide describes checks, not evidence of a pass. Follow the relevant steps a
 
 Use JDK 21, Android SDK 35, and an unlocked, dedicated test emulator or authorized device. Obtain exclusive control before interacting. A debug build uses package `app.odicto.mobile.debug`; preserve any existing installation and its data. Do not clear, uninstall, overwrite, change the current keyboard, or enter credentials on a personal device without authorization. Do not use personal text in screenshots or provider requests.
 
-From the repository root in PowerShell, require each command to succeed before continuing. The two workspace builds provide the package entry points needed by the API tests on a clean checkout.
+From the repository root in PowerShell, require each command to succeed before continuing.
 
 ```powershell
-npm run build --workspace @odicto/contracts
-npm run build --workspace @odicto/domain
 npm run verify
 npm run android:sync
 Push-Location apps/mobile/android
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 Pop-Location
 adb devices -l
 ```

@@ -1,6 +1,13 @@
 package app.odicto.mobile.network
 
-/** Streams 16-bit little-endian mono PCM into an in-memory FLAC file. Lossless; nothing touches disk. */
+/**
+ * Streams 16-bit little-endian mono PCM into an in-memory FLAC file. Lossless; nothing touches disk.
+ *
+ * The same bytes serve two readers. [drain] hands out what was encoded since the last call, so a request body can
+ * upload the recording while it is still being made; that stream starts with a header whose length fields say
+ * "unknown", which FLAC allows. [end] closes the file and [file] returns all of it with the true header, for a
+ * request that sends the recording in one piece.
+ */
 class FlacEncoder(private val sampleRate: Int = 16_000) {
     /** Number of samples appended so far. */
     var sampleCount: Long = 0
@@ -11,6 +18,7 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
     private var carry = -1
     private var out = ByteArray(INITIAL_CAPACITY)
     private var len = HEADER_BYTES
+    private var drained = 0
     private var frames = 0
     private var minFrame = Int.MAX_VALUE
     private var maxFrame = 0
@@ -31,6 +39,8 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
 
     init {
         require(sampleRate in 1 until (1 shl 20)) { "sample rate out of range" }
+        // A stream reader gets this header first: frame sizes and the sample total are zero, which means unknown.
+        writeStreamInfo()
     }
 
     /** Appends PCM bytes. A trailing odd byte is carried to the next call. Each full block is encoded at once. */
@@ -52,18 +62,40 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
 
     /** Encodes the remaining samples and returns the complete .flac file. Call once; later calls throw IllegalStateException. Internal buffers are wiped afterwards. */
     fun finish(): ByteArray {
-        check(state == OPEN) { "encoder is closed" }
-        if (filled > 0) encodeBlock(filled)
-        writeStreamInfo()
-        val result = out.copyOf(len)
+        end()
+        val result = file()
         wipe()
         state = FINISHED
         return result
     }
 
+    /** Encodes the remaining samples and writes the true header. No more audio is accepted; [drain] and [file] still work. */
+    fun end() {
+        check(state == OPEN) { "encoder is closed" }
+        if (filled > 0) encodeBlock(filled)
+        filled = 0
+        state = ENDED
+    }
+
+    /** The bytes encoded since the last call (the header first). Empty when nothing new is complete, or after [clear]. */
+    fun drain(): ByteArray {
+        if (state != OPEN && state != ENDED || drained >= len) return EMPTY
+        val chunk = out.copyOfRange(drained, len)
+        drained = len
+        return chunk
+    }
+
+    /** The complete .flac file with its true header. Only after [end]. */
+    fun file(): ByteArray {
+        check(state == ENDED) { "encoder is still open" }
+        val result = out.copyOf(len)
+        writeStreamInfo(result)
+        return result
+    }
+
     /** Zero-fills and drops every buffered sample and encoded byte (used on cancel). */
     fun clear() {
-        if (state == OPEN) state = CLEARED
+        if (state == OPEN || state == ENDED) state = CLEARED
         wipe()
     }
 
@@ -81,7 +113,7 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
         params4.fill(0); params5.fill(0); bestParams.fill(0)
         out.fill(0)
         out = EMPTY
-        len = 0; filled = 0; carry = -1; acc = 0; accBits = 0
+        len = 0; drained = 0; filled = 0; carry = -1; acc = 0; accBits = 0
     }
 
     private fun encodeBlock(n: Int) {
@@ -227,8 +259,7 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
         }
     }
 
-    private fun writeStreamInfo() {
-        val w = out
+    private fun writeStreamInfo(w: ByteArray = out) {
         w[0] = 'f'.code.toByte(); w[1] = 'L'.code.toByte(); w[2] = 'a'.code.toByte(); w[3] = 'C'.code.toByte()
         w[4] = 0x80.toByte()
         w[5] = 0; w[6] = 0; w[7] = 34
@@ -280,6 +311,7 @@ class FlacEncoder(private val sampleRate: Int = 16_000) {
         const val OPEN = 0
         const val FINISHED = 1
         const val CLEARED = 2
+        const val ENDED = 3
         val EMPTY = ByteArray(0)
 
         val CRC8 = IntArray(256) { n ->

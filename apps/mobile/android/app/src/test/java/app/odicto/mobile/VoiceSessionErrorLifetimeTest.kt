@@ -30,7 +30,7 @@ class VoiceSessionErrorLifetimeTest {
     }
 
     @Test fun anErrorStaysForFiveSecondsThenResetsToIdle() {
-        VoiceSession.fail("Add your Groq key in Voice settings.")
+        VoiceSession.fail("Add your Gemini key in Voice settings.")
         assertEquals("error", VoiceSession.state.value.phase)
         looper.idleFor(Duration.ofMillis(4_900))
         assertEquals("still readable just before the limit", "error", VoiceSession.state.value.phase)
