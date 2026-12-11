@@ -4,6 +4,7 @@ Odicto is an Android voice input app with a native keyboard microphone, an optio
 
 - **Raw:** `gemini-transcribe-1`, Google's speech model, transcribes your speech with punctuation, capitals and numbers already in place and with fillers removed. Odicto compresses the recording on the phone and uploads it while you are still speaking, so only the last fraction of a second is left to send when you release. If Google is busy (HTTP 503), Odicto sends the same recording again, up to 4 more times. A fixed clean-up on the phone then replaces long dashes and curly quotes, so the text reads as typed.
 - **AI:** `gemini-transcribe-1` transcribes the instruction, then Gemini or OpenRouter answers or edits explicitly selected text.
+- **Speech engine:** you choose who writes your words in Raw and AI: Gemini (the default) or Groq (`whisper-large-v3`, with one Groq request that formats Raw text). Each uses its own key.
 - **Live:** Gemini Live (`gemini-transcribe-live-1`) streams words into the original editor without pasting a second copy at completion. If the connection drops, Odicto reconnects and replays the audio it kept in memory, and if Live cannot finish or its final words are late, it transcribes that audio with `gemini-transcribe-1`.
 
 Odicto follows your phone's light or dark setting. The **Light / Dark** button in the header switches the app, the keyboard and the floating microphone together; **Settings → Appearance → System** goes back to following the phone.
@@ -15,7 +16,7 @@ Settings includes touch feedback, an optional text preview, provider configurati
 1. On your Android phone (Android 6.0 or newer), open the [latest release](https://github.com/Gargeya-Grey/Odicto-Mobile/releases) and download the `Odicto-v*.apk` file.
 2. Open the file and allow the install when Android asks.
 3. Open Odicto, enable the Odicto keyboard, and grant the microphone permission.
-4. Add your own [Gemini API key](https://aistudio.google.com/apikey) in **Settings → Connections**. Raw, AI speech and Gemini Live all use it. Odicto no longer uses Groq. If you saved a Groq key earlier, Settings shows one row for it with a **Remove** action.
+4. Add your own [Gemini API key](https://aistudio.google.com/apikey) in **Settings → Connections**. Raw, AI speech and Gemini Live all use it. To use Groq for Raw and AI speech, add a [Groq API key](https://console.groq.com/keys) and choose **Groq** under **Speech engine**.
 
 **Staying up to date.** When you open Odicto it checks, at most once an hour, whether a newer release exists and shows an **Odicto X is available** card on Home. Tap **Download**, open the file when it finishes, and Android updates Odicto in place; your keys and history stay. This is the only request Odicto makes on its own, and it sends nothing about you. Turn it off in **Settings → Updates**.
 

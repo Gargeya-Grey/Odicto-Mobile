@@ -57,11 +57,17 @@ describe('normalize', () => {
     );
   });
 
-  it('keeps reporting a saved Groq key so Settings can offer its removal', () => {
-    expect(
-      normalize({ ...base, groqKeySet: true } as unknown as VoiceSettings)
-        .groqKeySet,
-    ).toBe(true);
+  it('keeps the speech engine the phone reports, and reads a missing one as Gemini', () => {
+    expect(normalize(base as unknown as VoiceSettings).speechProvider).toBe(
+      'gemini',
+    );
+    const groq = normalize({
+      ...base,
+      groqKeySet: true,
+      speechProvider: 'groq',
+    } as unknown as VoiceSettings);
+    expect(groq.speechProvider).toBe('groq');
+    expect(groq.groqKeySet).toBe(true);
   });
 
   it('keeps the values the phone reports', () => {
@@ -71,7 +77,9 @@ describe('normalize', () => {
       pinnedEmoji: [],
       glideTypingEnabled: false,
       hinglishOutput: true,
+      speechProvider: 'groq',
     });
+    expect(value.speechProvider).toBe('groq');
     expect(value.glideTypingEnabled).toBe(false);
     expect(value.hinglishOutput).toBe(true);
   });

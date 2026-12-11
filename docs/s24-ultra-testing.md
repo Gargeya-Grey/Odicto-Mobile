@@ -169,7 +169,7 @@ Still to confirm by hand once the phone is unlocked:
 The Android voice path now calls official external APIs directly. No PC service, local model, USB forwarding, or Odicto gateway is required.
 
 1. Install the intended flavor: `app-store-debug.apk` is keyboard-only; `app-legacy-debug.apk` includes the floating microphone and accessibility insertion. Keep the legacy package side by side with the store build.
-2. Open Voice settings. Save your Gemini key for Raw and AI speech, Gemini AI answers and Gemini Live. Odicto no longer uses Groq; a Groq key saved earlier shows as one row with a Remove action. For OpenRouter AI, save its key and select an explicit model ID. Keys stay in Android Keystore-backed storage.
+2. Open Voice settings. Save your Gemini key for Raw and AI speech, Gemini AI answers and Gemini Live. To use Groq for Raw and AI speech, save your Groq key and choose Groq under Speech engine. For OpenRouter AI, save its key and select an explicit model ID. Keys stay in Android Keystore-backed storage.
 3. Complete microphone, keyboard, and notification setup. For the legacy build only, grant display-over-other-apps permission and enable Floating microphone. Select Odicto as the current keyboard for direct IME insertion.
 4. Use Wi-Fi or mobile data. Remove old forwarding with `adb reverse --remove tcp:8080` if present, or unplug USB, to demonstrate independence from the computer.
 

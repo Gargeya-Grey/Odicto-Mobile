@@ -82,6 +82,9 @@ class AudioCaptureService : Service() {
                     val credentials = SecureCredentialStore(this@AudioCaptureService)
                     val settings = VoicePreferences.state.value
                     val mode = VoiceSession.state.value.mode
+                    // The speech provider for Raw and AI: the user's choice, or the one this phone has a key for.
+                    val (speechProvider, speechKey) = if (mode == "live") app.odicto.mobile.storage.SpeechProvider.GEMINI to ""
+                        else app.odicto.mobile.storage.SpeechProvider.resolve(settings.speechProvider) { credentials.get("voice-$it") }
                     DirectVoiceConfig(mode = mode, provider = settings.provider, model = settings.model, liveModel = settings.liveModel,
                         liveProvider = settings.liveProvider, openaiLiveModel = settings.openaiLiveModel,
                         spokenLanguage = settings.spokenLanguage,
@@ -90,8 +93,8 @@ class AudioCaptureService : Service() {
                         selectedText = if (mode == "ai") selectedText else "",
                         systemPrompt = if (mode == "ai") settings.systemPrompt else "",
                         systemPromptMode = app.odicto.mobile.dictation.PromptMode.forStored(settings.systemPromptMode, settings.systemPrompt),
-                        // Raw and the speech step of AI use gemini-transcribe-1 with the user's Gemini key.
-                        speechKey = if (mode != "live") credentials.get("voice-gemini").orEmpty() else "",
+                        speechProvider = speechProvider,
+                        speechKey = speechKey,
                         answerKey = if (mode == "ai") credentials.get("voice-${settings.provider}").orEmpty() else "",
                         liveKey = if (mode == "live") credentials.get("voice-${settings.liveProvider}").orEmpty() else "")
                 }

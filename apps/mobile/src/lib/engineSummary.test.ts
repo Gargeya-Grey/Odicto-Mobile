@@ -45,9 +45,13 @@ describe('compactModelName', () => {
 });
 
 describe('engineLabel', () => {
-  it('names the fixed Raw speech model', () => {
+  it('names the Raw speech model of the chosen speech engine', () => {
     expect(engineLabel(base)).toBe(RAW_ENGINE);
     expect(RAW_ENGINE).toBe('gemini-transcribe-1');
+    expect(engineLabel({ ...base, speechProvider: 'gemini' })).toBe(RAW_ENGINE);
+    expect(engineLabel({ ...base, speechProvider: 'groq' })).toBe(
+      'Groq · whisper-large-v3',
+    );
   });
 
   it('names the AI provider and a compact model', () => {

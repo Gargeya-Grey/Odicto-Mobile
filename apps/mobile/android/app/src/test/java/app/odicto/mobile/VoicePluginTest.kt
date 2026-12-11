@@ -239,6 +239,26 @@ class VoicePluginTest {
         assertEquals("Fixture polish prompt", disabled.result!!.getString("polishSystemPrompt"))
     }
 
+    @Test fun theSpeechProviderIsGeminiUntilChosenSavesOnItsOwnAndRefusesAnUnknownName() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        VoicePreferences.initialize(context)
+        val plugin = VoicePlugin()
+        fun status(): JSObject = Call().also { plugin.status(it); await(it) }.result!!
+        fun save(patch: JSObject) = Call(patch).also { plugin.save(it); settle(it) }
+
+        assertEquals("no key and no choice", "gemini", status().getString("speechProvider"))
+        assertNull(save(JSObject().put("speechProvider", "groq")).error)
+        assertEquals("groq", status().getString("speechProvider"))
+        assertNull("another setting leaves the choice alone", save(JSObject().put("hinglishOutput", true)).error)
+        assertEquals("groq", status().getString("speechProvider"))
+        for (bad in listOf("whisper", "", "GROQ")) {
+            assertEquals("Unsupported speech provider", save(JSObject().put("speechProvider", bad)).error)
+            assertEquals("groq", status().getString("speechProvider"))
+        }
+        assertNull(save(JSObject().put("speechProvider", "gemini")).error)
+        assertEquals("gemini", status().getString("speechProvider"))
+    }
+
     @Test fun glidePunctuationAndHinglishRoundTripAndIgnoreOmittedOrNonBooleanValues() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         kotlinx.coroutines.runBlocking {

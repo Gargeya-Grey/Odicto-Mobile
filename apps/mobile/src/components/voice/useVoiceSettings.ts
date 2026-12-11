@@ -51,6 +51,7 @@ export function normalize(value: VoiceSettings): VoiceSettings {
     vocabularyHints: value.vocabularyHints ?? [],
     liveModel: normalizeGeminiLiveModel(value.liveModel),
     liveProvider: value.liveProvider ?? 'gemini',
+    speechProvider: value.speechProvider ?? 'gemini',
     openaiLiveModel: value.openaiLiveModel ?? 'gpt-live-transcribe',
     openaiKeySet: value.openaiKeySet ?? false,
     glideTypingEnabled: value.glideTypingEnabled ?? true,

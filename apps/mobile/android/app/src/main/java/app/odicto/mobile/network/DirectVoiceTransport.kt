@@ -1,6 +1,7 @@
 package app.odicto.mobile.network
 
 import app.odicto.mobile.storage.LiveProvider
+import app.odicto.mobile.storage.SpeechProvider
 import app.odicto.mobile.storage.SpokenLanguage
 import app.odicto.mobile.storage.VocabularyHints
 import okhttp3.*
@@ -14,7 +15,9 @@ data class DirectVoiceConfig(
     val provider: String = "gemini",
     val model: String = "",
     val liveModel: String = LiveProvider.DEFAULT_GEMINI_MODEL,
-    /** The Gemini key for speech to text in Raw and AI ([GeminiTranscriber]). */
+    /** Who writes the words in Raw and AI: [SpeechProvider.GEMINI] ([GeminiTranscriber]) or [SpeechProvider.GROQ] ([GroqTranscriber]). */
+    val speechProvider: String = SpeechProvider.GEMINI,
+    /** The key of [speechProvider]. */
     val speechKey: String = "",
     val answerKey: String = "",
     val liveKey: String = "",
@@ -35,8 +38,9 @@ class VoiceConfigurationException(message: String) : IllegalArgumentException(me
 /**
  * Request-scoped direct provider connection. No gateway, disk audio, or request logging.
  *
- * Raw: speech goes to `gemini-transcribe-1` ([GeminiTranscriber]) while the user speaks, and the transcript is the
- * result. AI: the same transcript, then one answer request to Gemini or OpenRouter. Live: [GeminiLiveSession] on
+ * Raw: speech goes to the speech provider the user chose. Gemini ([GeminiTranscriber], `gemini-transcribe-1`) takes
+ * it while the user speaks and its transcript is the result. Groq ([GroqTranscriber]) takes it after release and
+ * formats the words once. AI: the same transcript, then one answer request to Gemini or OpenRouter. Live: [GeminiLiveSession] on
  * `gemini-transcribe-live-1`, or [OpenAiLiveSession].
  */
 class DirectVoiceTransport internal constructor(
@@ -73,6 +77,10 @@ class DirectVoiceTransport internal constructor(
     /** A test's one client serves every request; production gives the streamed upload and the repeats their own limits. */
     private val streamClient by lazy { client ?: HttpClients.transcribeStream }
     private val repeatClient by lazy { client ?: HttpClients.transcribe }
+    private val groqFormatClient by lazy {
+        client?.newBuilder()?.callTimeout(GroqTranscriber.FORMAT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)?.build() ?: HttpClients.groqFormat
+    }
+    private val groq get() = config.speechProvider == SpeechProvider.GROQ
     private val openaiSockets by lazy { socketFactory ?: HttpClients.live }
     private val geminiSockets by lazy { socketFactory ?: HttpClients.geminiLive }
     private val languages by lazy { SpokenLanguage.geminiCodes(config.spokenLanguage, config.hinglishOutput) }
@@ -83,7 +91,7 @@ class DirectVoiceTransport internal constructor(
     @Volatile private var finishing = false
     @Volatile private var completed = false
     /** Raw and AI: made in [open], so the upload starts with the recording. */
-    @Volatile private var speech: GeminiTranscriber? = null
+    @Volatile private var speech: SpeechEngine? = null
     private val openaiLive by lazy {
         if (config.mode == "live" && config.liveProvider == LiveProvider.OPENAI)
             OpenAiLiveSession(config.liveKey, config.openaiLiveModel, operation, editor, openaiSockets, event,
@@ -111,7 +119,7 @@ class DirectVoiceTransport internal constructor(
      * mode the answer request. The speech step always ends inside its budget with the provider's own message.
      */
     val finishLimitMs: Long
-        get() = GeminiTranscriber.budgetMs((speech?.sampleCount ?: 0L) * 2) + FINISH_MARGIN_MS + if (config.mode == "ai") ANSWER_WAIT_MS else 0L
+        get() = (speech?.finishBudgetMs ?: GeminiTranscriber.budgetMs(0L)) + FINISH_MARGIN_MS + if (config.mode == "ai") ANSWER_WAIT_MS else 0L
 
     private fun transcriber(key: String) = GeminiTranscriber(key, languages, vocabulary, streamClient, repeatClient, log,
         onRetry = { emit(JSONObject().put("type", "notice").put("text", "Gemini is busy. Retrying.")) }, pause = pause)
@@ -123,17 +131,21 @@ class DirectVoiceTransport internal constructor(
         // The word list for English words loads while the user speaks, not when the first transcript arrives.
         if (config.hinglishOutput) try { EnglishLoanwords.warm() } catch (_: Exception) {}
         if (config.mode != "live") {
-            checkSetting(config.speechKey.isNotBlank()) { "Add your Gemini key in Voice settings." }
+            checkSetting(config.speechProvider == SpeechProvider.GEMINI || groq) { "Choose Gemini or Groq for speech." }
+            checkSetting(config.speechKey.isNotBlank()) { "Add your ${SpeechProvider.label(config.speechProvider)} key in Voice settings." }
             if (config.mode == "ai") {
                 checkSetting(config.selectedText.length <= app.odicto.mobile.dictation.AiSelection.MAX_TEXT && config.systemPrompt.length <= app.odicto.mobile.dictation.AiSelection.MAX_PROMPT) { "Selection or system prompt is too long." }
                 checkSetting(config.provider in listOf("gemini", "openrouter")) { "Choose Gemini or OpenRouter for AI." }
                 checkSetting(config.answerKey.isNotBlank()) { "Add your ${if (config.provider == "openrouter") "OpenRouter" else "Gemini"} key in Voice settings." }
                 checkSetting(config.provider != "openrouter" || config.model.isNotBlank()) { "Choose an OpenRouter model in Voice settings." }
-                // The speech request opens Google's connection itself, and a Gemini answer reuses it. Only an
-                // OpenRouter answer needs a connection of its own. Never while idle.
-                if (config.provider == "openrouter") try { prewarm(listOf(ConnectionPrewarmer.OPENROUTER)) } catch (_: Exception) {}
             }
-            val engine = transcriber(config.speechKey)
+            // Gemini speech opens Google's connection itself, and a Gemini answer reuses it. Groq's request starts after
+            // release, and an OpenRouter answer needs a connection of its own: those two open now. Never while idle.
+            val warm = listOfNotNull(ConnectionPrewarmer.GROQ.takeIf { groq },
+                ConnectionPrewarmer.OPENROUTER.takeIf { config.mode == "ai" && config.provider == "openrouter" })
+            if (warm.isNotEmpty()) try { prewarm(warm) } catch (_: Exception) {}
+            val engine: SpeechEngine = if (groq) GroqTranscriber(config.speechKey, config.spokenLanguage, config.hinglishOutput, vocabulary, this.client, groqFormatClient, log)
+                else transcriber(config.speechKey)
             synchronized(this) { if (cancelled) return; speech = engine }
             engine.start()
             emit(JSONObject().put("type", "ready").put("operationId", operation).put("editorSession", editor))
@@ -170,14 +182,14 @@ class DirectVoiceTransport internal constructor(
         try {
             val heard = engine.finish()
             if (heard.isBlank()) { fail("No speech heard. Try again."); return }
-            transcript = tidy(if (config.hinglishOutput) HinglishTransliterator.toHinglish(heard) else heard)
+            transcript = written(heard)
             emit(JSONObject().put("type", "final").put("text", transcript))
             val output = if (config.mode == "ai") {
                 // AI mode now waits on a second request: say so, rather than leaving "Finishing…" up the whole time.
                 emit(JSONObject().put("type", "processing"))
-                // The answer model reads the transcript as Gemini wrote it; Devanagari carries more meaning than a guess at Latin.
+                // The answer model reads the transcript as the speech model wrote it; Devanagari carries more meaning than a guess at Latin.
                 answer(heard)
-            } else transcript
+            } else engine.refine(heard).let { if (it == heard) transcript else written(it) }
             result(output)
         } catch (e: ProviderFailure) { fail(e.message ?: "Provider request failed.") }
         catch (e: Exception) {
@@ -186,6 +198,9 @@ class DirectVoiceTransport internal constructor(
             fail("Provider connection failed. Check your internet connection and try again.")
         }
     }
+
+    /** What reaches the field: no Devanagari when the user asked for Hinglish, and no long dashes or curly quotes. */
+    private fun written(text: String) = tidy(if (config.hinglishOutput) HinglishTransliterator.toHinglish(text) else text)
 
     private fun answer(text: String): String {
         if (cancelled) throw ProviderFailure("Cancelled")

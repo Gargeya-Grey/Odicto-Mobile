@@ -5,6 +5,7 @@ Raw, AI, and Live use the keyboard microphone; the floating microphone is option
 ## Sub-features
 
 - `voice-raw` transcribes speech with `gemini-transcribe-1` using the saved Gemini key, streaming the recording while the user speaks. There is no formatting request.
+- `voice-raw-groq` (Speech engine: Groq) sends the recording once after release to Groq `whisper-large-v3` with the saved Groq key, then formats the words once on Groq; any formatting problem keeps the Whisper words.
 - `voice-ai` uses the selected answer provider after transcription.
 - `voice-live` uses Gemini Live (`gemini-transcribe-live-1`). A dropped socket reconnects and replays the in-memory session audio; if Live cannot finish, or its final words are late, the audio goes once to `gemini-transcribe-1` and the first transcript is inserted.
 - `voice-overlay` offers dictation while Odicto remains the active keyboard.

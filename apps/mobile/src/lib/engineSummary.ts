@@ -2,8 +2,9 @@ import type { VoiceSettings } from '../native/voice';
 import { DEFAULT_GEMINI_MODEL } from './geminiModels';
 import { normalizeGeminiLiveModel } from './liveTranscription';
 
-/** Raw mode, and the speech step of AI mode, always run Google's speech model. */
+/** The speech model of each speech provider, for Raw and the speech step of AI. */
 export const RAW_ENGINE = 'gemini-transcribe-1';
+export const GROQ_RAW_ENGINE = 'Groq · whisper-large-v3';
 
 const DEFAULT_OPENROUTER = 'google/gemma-4-26b-a4b-it:free';
 const DEFAULT_OPENAI_LIVE = 'gpt-live-transcribe';
@@ -37,11 +38,13 @@ type EngineSettings = Pick<
   | 'liveProvider'
   | 'liveModel'
   | 'openaiLiveModel'
->;
+> &
+  Partial<Pick<VoiceSettings, 'speechProvider'>>;
 
 /** The engine readout for the active mode, such as `OpenRouter · gemma-4-26b`. */
 export function engineLabel(settings: EngineSettings): string {
-  if (settings.mode === 'raw') return RAW_ENGINE;
+  if (settings.mode === 'raw')
+    return settings.speechProvider === 'groq' ? GROQ_RAW_ENGINE : RAW_ENGINE;
   if (settings.mode === 'live') {
     if (settings.liveProvider === 'openai')
       return `OpenAI Live · ${compactModelName(

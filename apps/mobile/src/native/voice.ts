@@ -7,6 +7,13 @@ export type VoiceSettings = {
   model: string;
   liveModel: string;
   liveProvider: 'gemini' | 'openai';
+  /**
+   * Who turns speech into text in Raw and in the speech step of AI. The phone
+   * reports the provider it will use: the user's choice, or Groq on a phone
+   * that has a Groq key and no Gemini key. Older native builds omit it;
+   * treat missing as Gemini.
+   */
+  speechProvider: 'gemini' | 'groq';
   openaiLiveModel: string;
   openaiKeySet: boolean;
   spokenLanguage: string;
@@ -18,7 +25,6 @@ export type VoiceSettings = {
   polishModel: string;
   polishSystemPrompt: string;
   polishSystemPromptMode: 'append' | 'replace';
-  /** A Groq key saved by an older version. Odicto no longer uses it; the user can remove it. */
   groqKeySet: boolean;
   haptics: boolean;
   /** 0 off, 1 light, 2 medium, 3 strong. Replaces the old boolean for the user. */

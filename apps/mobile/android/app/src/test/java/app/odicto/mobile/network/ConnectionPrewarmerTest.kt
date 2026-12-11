@@ -93,11 +93,9 @@ class ConnectionPrewarmerTest {
         assertFalse(HttpClients.prewarm.followRedirects)
     }
 
-    @Test fun theRetiredGroqProviderLeavesNoConstantOrClient() {
-        assertTrue(ConnectionPrewarmer::class.java.fields.none { it.name.contains("GROQ", ignoreCase = true) })
-        assertTrue(ConnectionPrewarmer::class.java.declaredFields.none { it.name.contains("GROQ", ignoreCase = true) })
-        assertTrue(HttpClients::class.java.methods.none { it.name.contains("groq", ignoreCase = true) })
-        assertTrue(HttpClients::class.java.declaredFields.none { it.name.contains("groq", ignoreCase = true) })
-        assertTrue(DirectVoiceConfig::class.java.declaredFields.none { it.name.contains("groq", ignoreCase = true) })
+    @Test fun groqFormattingSharesTheVoicePoolWithAHardLimit() {
+        assertTrue(HttpClients.groqFormat.connectionPool === HttpClients.voice.connectionPool)
+        assertEquals(5_500, HttpClients.groqFormat.callTimeoutMillis)
+        assertEquals("https://api.groq.com/", ConnectionPrewarmer.GROQ)
     }
 }

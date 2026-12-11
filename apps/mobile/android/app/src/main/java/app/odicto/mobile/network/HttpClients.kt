@@ -26,7 +26,7 @@ object HttpClients {
             .apply { if (BuildConfig.DEBUG) eventListenerFactory { PhaseTimings { runCatching { android.util.Log.i("OdictoNet", it) } } } }
             .build()
     }
-    /** One whole-recording request to `gemini-transcribe-1`, then the Gemini or OpenRouter answer. */
+    /** The Gemini or OpenRouter answer, and Groq's one whole-recording request when Groq is the speech provider. */
     val voice: OkHttpClient by lazy {
         shared.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
     }
@@ -50,6 +50,8 @@ object HttpClients {
      * recording needs on a slow link, out of one budget. A write that stalls still ends after 15 seconds.
      */
     val transcribe: OkHttpClient by lazy { voice.newBuilder().writeTimeout(15, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build() }
+    /** [GroqTranscriber]'s formatting pass in Raw: a hard 5.5-second limit, so it can never stall a dictation. */
+    val groqFormat: OkHttpClient by lazy { voice.newBuilder().callTimeout(GroqTranscriber.FORMAT_TIMEOUT_MS, TimeUnit.MILLISECONDS).build() }
     /**
      * [ConnectionPrewarmer] only: an empty HEAD that opens DNS, TCP and TLS in the shared pool while the user speaks.
      * Short timeouts, so a slow network gives up on the warm-up instead of holding a dispatcher slot.

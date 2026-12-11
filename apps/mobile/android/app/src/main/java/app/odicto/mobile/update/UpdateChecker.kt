@@ -87,6 +87,8 @@ object UpdateChecker {
         val enabled = prefs[enabledKey] ?: true
         // A deliberate "Check now" skips the timing rules, but never the switch.
         val due = enabled && (force || UpdatePolicy.due(true, now, prefs[checkedAtKey] ?: 0L, prefs[attemptedAtKey] ?: 0L))
+        // A deliberate "Check now" also shows a version again that "Not now" hid: the user asked what there is.
+        if (force && enabled) context.dataStore.edit { it.remove(dismissedKey) }
         if (due) {
             try {
                 val answer = fetch(prefs[etagKey])
