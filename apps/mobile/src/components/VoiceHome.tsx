@@ -327,6 +327,7 @@ export function VoiceHome() {
                 void appUpdate.setEnabled(enabled)
               }
               onCheckUpdate={() => void appUpdate.checkNow()}
+              onDownloadUpdate={() => void appUpdate.download()}
               checkingUpdate={appUpdate.checking}
             />
           )}

@@ -76,6 +76,8 @@ data class VoiceSettings(
     val anchorY: Int = -1,
     val liveModel: String = LiveProvider.DEFAULT_GEMINI_MODEL,
     val liveProvider: String = LiveProvider.GEMINI,
+    /** The speech provider for Raw and AI; empty until the user chooses ([SpeechProvider.effective] decides then). */
+    val speechProvider: String = "",
     val openaiLiveModel: String = LiveProvider.DEFAULT_OPENAI_MODEL,
     val spokenLanguage: String = SpokenLanguage.AUTOMATIC,
     val vocabularyHints: List<String> = emptyList(),
@@ -159,6 +161,7 @@ object VoicePreferences {
                     anchorY = readAnchor(preferences, "voice_anchor_fy", "voice_anchor_y"),
                     liveModel = LiveProvider.geminiModelForStored(preferences[stringPreferencesKey("voice_live_model")]),
                     liveProvider = LiveProvider.forStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_live_provider" }?.value as? String),
+                    speechProvider = SpeechProvider.forStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_speech_provider" }?.value as? String),
                     openaiLiveModel = LiveProvider.openaiModelForStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_openai_live_model" }?.value as? String),
                     spokenLanguage = SpokenLanguage.forStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_spoken_language" }?.value),
                     vocabularyHints = VocabularyHints.forStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_vocabulary_hints" }?.value),
@@ -198,6 +201,17 @@ object VoicePreferences {
         preferences[intPreferencesKey(fine)]?.coerceIn(-1, 1_000_000)
             ?: (preferences[intPreferencesKey(legacy)] ?: -1).coerceIn(-1, 1000).let { if (it < 0) -1 else it * 1000 }
 
+    /**
+     * Stores [provider] as the speech provider when nothing is stored yet; a stored choice is never changed. Called the
+     * first time the app opens or records after an update, so from then on only the user's tap changes the provider:
+     * saving or removing a key cannot.
+     */
+    suspend fun adoptSpeechProvider(context: Context, provider: String) {
+        val value = SpeechProvider.forStored(provider).ifEmpty { return }
+        val key = stringPreferencesKey("voice_speech_provider")
+        context.applicationContext.dataStore.edit { p -> if (SpeechProvider.forStored(p[key]).isEmpty()) p[key] = value }
+    }
+
     suspend fun save(context: Context, value: VoiceSettings) {
         require(VocabularyHints.fits(value.vocabularyHints)) { "Keep vocabulary hints short" }
         context.applicationContext.dataStore.edit { p ->
@@ -207,6 +221,7 @@ object VoicePreferences {
             p[intPreferencesKey("voice_anchor_fx")] = value.anchorX; p[intPreferencesKey("voice_anchor_fy")] = value.anchorY
             p[stringPreferencesKey("voice_live_model")] = LiveProvider.geminiModelForStored(value.liveModel)
             p[stringPreferencesKey("voice_live_provider")] = LiveProvider.forStored(value.liveProvider)
+            SpeechProvider.forStored(value.speechProvider).let { if (it.isEmpty()) p.remove(stringPreferencesKey("voice_speech_provider")) else p[stringPreferencesKey("voice_speech_provider")] = it }
             p[stringPreferencesKey("voice_openai_live_model")] = LiveProvider.openaiModelForStored(value.openaiLiveModel)
             p[stringPreferencesKey("voice_spoken_language")] = SpokenLanguage.forStored(value.spokenLanguage)
             p[stringPreferencesKey("voice_vocabulary_hints")] = org.json.JSONArray(VocabularyHints.normalize(value.vocabularyHints)).toString()

@@ -142,6 +142,24 @@ class UpdateCheckerTest {
         assertEquals(evenNewer.removePrefix("v"), shown.offer.toString())
     }
 
+    @Test fun checkNowShowsAVersionAgainThatNotNowHid() = runBlocking {
+        UpdateChecker.check(context, now = base) { FeedAnswer(feedWith(newer())) }
+        assertNull(UpdateChecker.dismiss(context).offer)
+        assertNull("an automatic check keeps it hidden", UpdateChecker.check(context, now = base + 2 * interval) { FeedAnswer(feedWith(newer())) }.offer)
+        val asked = UpdateChecker.check(context, now = base + 2 * interval + 1, force = true) { FeedAnswer(feedWith(newer())) }
+        assertEquals(newer().removePrefix("v"), asked.offer.toString())
+        assertNotNull("and it stays shown on Home", UpdateChecker.snapshot(context).offer)
+
+        assertNull(UpdateChecker.dismiss(context).offer)
+        val offline = UpdateChecker.check(context, now = base + 3 * interval, force = true) { throw java.io.IOException("offline") }
+        assertEquals("the known version shows even when the request fails", newer().removePrefix("v"), offline.offer.toString())
+
+        assertNull(UpdateChecker.dismiss(context).offer)
+        UpdateChecker.setEnabled(context, false)
+        assertNull(UpdateChecker.check(context, now = base + 4 * interval, force = true) { FeedAnswer(feedWith(newer())) }.offer)
+        assertNull("the switch being off keeps Not now", UpdateChecker.setEnabled(context, true).offer)
+    }
+
     @Test fun theDownloadPageIsBuiltFromTheVersionNotFromTheFeed() {
         assertEquals("https://github.com/Gargeya-Grey/Odicto-Mobile/releases/tag/v1.2.0", UpdateChecker.releasePageUrl(ReleaseVersion(1, 2, 0)))
     }

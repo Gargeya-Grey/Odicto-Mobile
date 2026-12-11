@@ -59,7 +59,7 @@ internal class GeminiTranscriber(
     private val url: String = ENDPOINT,
     /** Replaces [slowAfterMs] in tests. */
     private val slowAfter: Long? = null,
-) {
+) : SpeechEngine {
     private val queue = LinkedBlockingQueue<ByteArray>()
     /** One entry for each request that ended, in the order they ended. */
     private val answers = LinkedBlockingQueue<Outcome>()
@@ -80,13 +80,14 @@ internal class GeminiTranscriber(
     private var startedAt = 0L
 
     /** PCM samples accepted so far; the total once [finish] has taken the recording. */
-    val sampleCount: Long get() = synchronized(this) { encoder?.sampleCount ?: finishedSamples }
+    override val sampleCount: Long get() = synchronized(this) { encoder?.sampleCount ?: finishedSamples }
+    override val finishBudgetMs: Long get() = budgetMs(sampleCount * 2)
 
     /**
      * Allows the streamed request. It opens with the first audio that holds a sound, so the connection and the request
      * headers go out while the user speaks, and a recording of digital silence sends nothing at all.
      */
-    fun start() {
+    override fun start() {
         synchronized(this) {
             if (cancelled || wanted) return
             wanted = true
@@ -116,7 +117,7 @@ internal class GeminiTranscriber(
     }
 
     /** Adds PCM (16 kHz, 16-bit, mono). False when the recording limit is reached or the session is over. */
-    fun append(pcm: ByteArray, count: Int): Boolean = synchronized(this) {
+    override fun append(pcm: ByteArray, count: Int): Boolean = synchronized(this) {
         if (cancelled || finished) return false
         val flac = encoder ?: FlacEncoder().also { encoder = it }
         if (flac.sampleCount * 2 + count > DirectVoiceTransport.MAX_PCM_BYTES) return false
@@ -130,7 +131,7 @@ internal class GeminiTranscriber(
      * Ends the recording and returns the transcript (blank when nothing was said). Blocks; call it off the main thread.
      * Throws [ProviderFailure] with a message the user can act on.
      */
-    fun finish(): String {
+    override fun finish(): String {
         var pcmBytes = 0L
         val file = synchronized(this) {
             if (cancelled) throw ProviderFailure("Cancelled")
@@ -240,7 +241,7 @@ internal class GeminiTranscriber(
     }
 
     /** Ends the session without touching the network: no request starts after this. Safe on any thread. */
-    fun abandon() {
+    override fun abandon() {
         synchronized(this) {
             if (cancelled) return
             cancelled = true
@@ -249,7 +250,7 @@ internal class GeminiTranscriber(
     }
 
     /** [abandon], and ends a request that is running. Closing a socket can block, so call it off the main thread. */
-    fun cancel() {
+    override fun cancel() {
         abandon()
         queue.clear(); queue.offer(ABORT)
         endCalls()

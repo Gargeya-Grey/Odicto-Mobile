@@ -104,7 +104,7 @@ class DirectVoiceTransportTest {
         assertEquals("/v1beta/models/gemini-transcribe-1:generateContent", request.url.encodedPath)
         assertEquals("speech-key", request.header("x-goog-api-key"))
         assertNull(request.header("Authorization"))
-        assertTrue("nothing goes to the retired provider", r.requests.none { it.request.url.host.contains("groq") })
+        assertTrue("nothing goes to Groq while Gemini is the speech provider", r.requests.none { it.request.url.host.contains("groq") })
         assertEquals(listOf("ready", "final", "result"), r.types())
         val result = r.of("result").single()
         assertEquals(17, result.getInt("editorSession"))

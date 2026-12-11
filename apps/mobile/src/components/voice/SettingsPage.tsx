@@ -21,6 +21,7 @@ import { checkResultLine, updateSettingLine } from '../../lib/updateCard';
 import { formatRelativeTime } from '../../lib/relativeTime';
 import type { OnboardingStatus } from '../../native/onboarding';
 import type { UpdateStatus } from '../../native/update';
+import { UpdateOfferRow } from './UpdateCard';
 import {
   voice,
   type GeminiModel,
@@ -45,7 +46,6 @@ import {
   type useVoiceSettings,
 } from './useVoiceSettings';
 import type { useSettingsDraft } from './useSettingsDraft';
-import { LegacyGroqRow } from './LegacyGroqRow';
 import { PersonalWords } from './PersonalWords';
 import { VocabularyTags } from './VocabularyTags';
 
@@ -212,6 +212,7 @@ export function SettingsPage({
   appUpdate: updateStatus,
   onSetUpdateEnabled,
   onCheckUpdate,
+  onDownloadUpdate,
   checkingUpdate,
 }: {
   settings: VoiceSettings | null;
@@ -227,6 +228,7 @@ export function SettingsPage({
   appUpdate: UpdateStatus | null;
   onSetUpdateEnabled: (enabled: boolean) => void;
   onCheckUpdate: () => void;
+  onDownloadUpdate: () => void;
   checkingUpdate: boolean;
 }) {
   const now = useNow();
@@ -236,6 +238,7 @@ export function SettingsPage({
   const geminiLiveModel = normalizeGeminiLiveModel(draft.value('liveModel'));
   const spokenLanguage = settings?.spokenLanguage ?? '';
   const liveProvider = draft.value('liveProvider') ?? 'gemini';
+  const speechProvider = settings?.speechProvider ?? 'gemini';
   const languageGroups: SelectGroup[] = [
     {
       options: SPOKEN_LANGUAGE_OPTIONS.filter((option) =>
@@ -496,24 +499,60 @@ export function SettingsPage({
         <SectionLabel
           id="voice-connections-title"
           title="Connections"
-          info="Your phone connects directly to Google (Gemini), OpenAI, and OpenRouter. Add a key once, then leave its field empty to keep it saved. No computer or Odicto server is needed."
+          info="Your phone connects directly to Google (Gemini), Groq, OpenAI, and OpenRouter. Add a key once, then leave its field empty to keep it saved. No computer or Odicto server is needed."
         />
         <Group>
           {missingKey && <Footer>{missingKey}</Footer>}
+          <Row
+            title="Speech engine"
+            secondary="Who writes your words in Raw and AI. Saves immediately."
+            info="Gemini (gemini-transcribe-1) receives your speech while you talk. Groq (whisper-large-v3) receives the recording when you release, then formats Raw text once with a Groq chat model. Each engine uses its own key. Live has its own provider below."
+            below={({ describedBy }) => (
+              <Segmented
+                label="Speech engine"
+                describedBy={describedBy}
+                disabled={off}
+                value={speechProvider}
+                options={[
+                  { value: 'gemini', label: 'Gemini' },
+                  { value: 'groq', label: 'Groq' },
+                ]}
+                onChange={(next) => void update({ speechProvider: next })}
+              />
+            )}
+          />
           <KeyRow
             label="Gemini key"
             name="geminiKey"
             isSet={settings?.geminiKeySet ?? false}
             draft={draft}
             placeholderSet="Enter a new key to replace saved key"
-            placeholderUnset="Required for Raw, AI and Gemini Live"
-            hint="Gemini speech (gemini-transcribe-1) powers Raw and the speech step of AI. The same key runs Gemini Live and can provide AI answers and text polish."
+            placeholderUnset={
+              speechProvider === 'groq'
+                ? 'For Gemini Live, AI answers and polish'
+                : 'Required for Raw, AI and Gemini Live'
+            }
+            hint="Gemini speech (gemini-transcribe-1) powers Raw and the speech step of AI when Gemini is the speech engine. The same key runs Gemini Live and can provide AI answers and text polish."
             onRemove={() => void removeKey('geminiKey')}
+          />
+          <KeyRow
+            label="Groq key"
+            name="groqKey"
+            isSet={settings?.groqKeySet ?? false}
+            draft={draft}
+            placeholderSet="Enter a new key to replace saved key"
+            placeholderUnset={
+              speechProvider === 'groq'
+                ? 'Required for Raw and AI'
+                : 'Only needed for the Groq speech engine'
+            }
+            hint="Groq speech (whisper-large-v3) powers Raw and the speech step of AI when Groq is the speech engine."
+            onRemove={() => void removeKey('groqKey')}
           />
           <Row
             title="Spoken language"
             secondary="For Raw, AI and Gemini Live speech. Choose your main spoken language, or use Automatic if you switch languages. Saves immediately."
-            hint="Languages Gemini does not list are detected automatically."
+            hint="Languages your speech engine does not list are detected automatically."
             asLabel
             below={({ id, labelId, describedBy }) => (
               <Select
@@ -541,7 +580,7 @@ export function SettingsPage({
           <Row
             title="Vocabulary hints"
             secondary="Help Raw, AI and Gemini Live speech recognize names and specialist terms. Match the language you speak."
-            info="Saved on your phone and sent to Gemini with Raw, AI and Gemini Live speech, including when Spoken language is Automatic. These are spelling and context hints; exact wording is not guaranteed. They are separate from your AI answer prompt. OpenAI Live uses them only while Hinglish output is on."
+            info="Saved on your phone and sent to your speech engine with Raw and AI speech, and to Gemini with Gemini Live, including when Spoken language is Automatic. These are spelling and context hints; exact wording is not guaranteed. They are separate from your AI answer prompt. OpenAI Live uses them only while Hinglish output is on."
             asLabel
             below={({ id, describedBy }) => (
               <VocabularyTags
@@ -559,7 +598,7 @@ export function SettingsPage({
           <Row
             title="Hinglish output (Romanized Hindi)"
             secondary="Write Hindi speech in English letters. Spoken English words keep English spelling."
-            info="Asks Gemini for Hindi and English together. Your phone then restores spoken English words to English spelling from a bundled word list and writes the Hindi words in Latin script (Hinglish). This happens on your device, with no extra network request."
+            info="Asks your speech engine for Hindi and English together. Your phone then restores spoken English words to English spelling from a bundled word list and writes the Hindi words in Latin script (Hinglish). This happens on your device, with no extra network request."
             trailing={({ describedBy }) => (
               <Switch
                 label="Hinglish output (Romanized Hindi)"
@@ -590,13 +629,9 @@ export function SettingsPage({
             hint="OpenRouter can provide AI answers and text polish."
             onRemove={() => void removeKey('openrouterKey')}
           />
-          <LegacyGroqRow
-            settings={settings}
-            onRemove={() => void removeKey('groqKey')}
-          />
         </Group>
         <Footer>
-          Your phone connects directly to Google (Gemini), OpenAI, and
+          Your phone connects directly to Google (Gemini), Groq, OpenAI, and
           OpenRouter, with no Odicto server in between. Keys are stored using
           Android Keystore and sent only for your selected provider over HTTPS.
           Audio stays in memory only, for the current request or the current
@@ -1021,7 +1056,7 @@ export function SettingsPage({
             <Row
               title="Check for updates"
               secondary={updateSettingLine(updateStatus.enabled)}
-              info="Asks GitHub for the newest Odicto release number and shows a card on Home if there is one. Nothing about you or your phone is sent. Nothing is downloaded or installed until you tap Download, and Android does the install."
+              info="Asks GitHub for the newest Odicto release number and shows a Download button here and on Home if there is one. Nothing about you or your phone is sent. Nothing is downloaded or installed until you tap Download, and Android does the install."
               trailing={({ describedBy }) => (
                 <Switch
                   label="Check for updates"
@@ -1044,6 +1079,10 @@ export function SettingsPage({
                   {checkingUpdate ? 'Checking…' : 'Check'}
                 </button>
               )}
+            />
+            <UpdateOfferRow
+              status={updateStatus}
+              onDownload={onDownloadUpdate}
             />
             {updateStatus.current && (
               <Row title="Version" secondary={updateStatus.current} />

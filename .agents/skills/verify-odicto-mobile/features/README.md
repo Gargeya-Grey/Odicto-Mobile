@@ -2,7 +2,7 @@
 
 Read the entry matching the changed user journey. Every journey requires the device and candidate-build preconditions in [the skill](../SKILL.md). These recipes are unproven until run on a real target; missing preconditions are NOT CHECKED, not passes.
 
-- [Settings and providers](settings-providers.md) covers independent AI Answers and Text Polish choices, the Gemini key and the saved-Groq-key removal row, spoken language, vocabulary tags and keyboard continuity, Gemini/OpenAI Live selection, and persistence.
+- [Settings and providers](settings-providers.md) covers independent AI Answers and Text Polish choices, the speech engine choice (Gemini or Groq) and its keys, spoken language, vocabulary tags and keyboard continuity, Gemini/OpenAI Live selection, and persistence.
 - [Text Polish](text-polish.md) covers selected and whole-field correction, recovery, and provider failures.
 - [Keyboard and protected fields](keyboard.md) covers visible typing, overlapping thumbs, letter holds for symbols (also in a slow app), the comma strip, the new line behind an action key, the bottom rail, automatic capitals, numeric and phone keypads, emoji, held Backspace, and protected-field refusal.
 - [Voice dictation](voice.md) covers Raw (`gemini-transcribe-1`), AI, Live (`gemini-transcribe-live-1`) and Hinglish through the keyboard and optional floating microphone, including provider-busy repeats, locked recording, rapid partial updates, delayed editor readback, and the lock target's listening halo.

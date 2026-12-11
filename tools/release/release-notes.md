@@ -1,12 +1,11 @@
-## What's changed in 1.11.0
+## What's changed in 1.11.1
 
-- Raw and the speech step of AI now use Google's `gemini-transcribe-1`, and Gemini Live uses `gemini-transcribe-live-1`. One Gemini key runs all three. Odicto no longer uses Groq; if you saved a Groq key, **Settings → Connections** shows one row to remove it.
-- Odicto uploads the recording while you speak, so text arrives sooner after you release. If Google is busy, it sends the same recording again without asking you. If Live cannot finish, it transcribes the audio it kept.
-- With **Hinglish output** on, English words you speak keep their English spelling.
-- Hold a key to type the symbol in its corner. Hold the comma for a full stop; you get another mark only when you slide to it. The strip closes when you lift your thumb.
-- Hold the Done, Send or Search key in a field with more than one line to start a new line. Small dots on the key show when this is available.
-- The bottom row of the keyboard has a new, calmer design.
-- Code for a browser demo and a server that the app never used is gone. The download is about 0.4 MB larger, because the word lists for Hinglish output are now inside the app.
+- Groq is back. **Settings → Connections → Speech engine** chooses who writes your words in Raw and AI: Gemini (`gemini-transcribe-1`) or Groq (`whisper-large-v3`). Version 1.11.0 removed Groq by mistake.
+- If your phone has a Groq key and no Gemini key, Odicto uses Groq without a change from you, as it did before 1.11.0. A Groq key that you did not remove is still saved. If it has both keys, it stays on Gemini until you choose Groq.
+- With Groq, Raw text gets one formatting pass on Groq. It fixes punctuation and capitals only. If it fails, or changes a word or a number, you get the words as Whisper wrote them.
+- Gemini stays the default for a new install. Live is unchanged.
+- With **Hinglish output** on, the phone writes English words in English spelling for both engines. Groq may change punctuation and capitals only.
+- **Settings → Updates → Check now** shows the **Download** button right there when a newer version exists, also for a version you hid with **Not now**.
 - Existing release keys, settings, and history are preserved by an in-place update. Debug remains a separate app.
 
 ## Install
