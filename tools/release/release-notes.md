@@ -1,8 +1,8 @@
 ## What's changed in 1.11.1
 
 - Groq is back. **Settings → Connections → Speech engine** chooses who writes your words in Raw and AI: Gemini (`gemini-transcribe-1`) or Groq (`whisper-large-v3`). Version 1.11.0 removed Groq by mistake.
-- If your phone has a Groq key and no Gemini key, Odicto uses Groq without a change from you, as it did before 1.11.0. A Groq key that you did not remove is still saved.
-- With Groq, Raw text gets one formatting pass on Groq, as before. If that pass fails, you get the words as Whisper wrote them.
+- If your phone has a Groq key and no Gemini key, Odicto uses Groq without a change from you, as it did before 1.11.0. A Groq key that you did not remove is still saved. If it has both keys, it stays on Gemini until you choose Groq.
+- With Groq, Raw text gets one formatting pass on Groq. It fixes punctuation and capitals only. If it fails, or changes a word or a number, you get the words as Whisper wrote them.
 - Gemini stays the default for a new install. Live is unchanged.
 - With **Hinglish output** on, the phone writes English words in English spelling for both engines. Groq may change punctuation and capitals only.
 - **Settings → Updates → Check now** shows the **Download** button right there when a newer version exists, also for a version you hid with **Not now**.

@@ -120,8 +120,10 @@ class GroqSpeechTest {
             "timeout" to (Reply.Fail(java.io.InterruptedIOException("timeout")) to "InterruptedIOException"),
             "truncated" to (chat("So the plan is we ship", finish = "length") to "truncated"),
             "blank" to (chat("   ") to "empty"),
-            "too long" to (chat("x".repeat(words.length * 2 + 41)) to "unfaithful"),
-            "an answer instead of the words" to (chat("Sounds great! Monday works for everyone.") to "unfaithful"),
+            "too long" to (chat("x".repeat(words.length * 2 + 41)) to "changed"),
+            "an answer instead of the words" to (chat("Sounds great! Monday works for everyone.") to "changed"),
+            "a changed word" to (chat("So the plan is we ship on Tuesday.") to "changed"),
+            "an added word" to (chat("So the plan is that we ship on Monday.") to "changed"),
             "not JSON" to (Reply.Http(200, "<html>") to "JSONException"),
         )
         for ((name, case) in cases) {
@@ -201,7 +203,7 @@ class GroqSpeechTest {
             assertNotEquals(name, punctuated, reply)
             val r = run(groq(language = "hi", hinglish = true), heard(whisper), chat(reply))
             assertEquals("$name: the phone's text is kept", phone, r.of("result").single().getString("text"))
-            assertTrue(name, r.logs.single { it.startsWith("punctuate ") }.endsWith("outcome=respelled"))
+            assertTrue(name, r.logs.single { it.startsWith("punctuate ") }.endsWith("outcome=changed"))
             assertEquals("$name: no error", listOf("ready", "final", "result"), r.types())
         }
         assertEquals("a failed formatting request keeps the phone's text", phone,
@@ -209,7 +211,7 @@ class GroqSpeechTest {
 
         assertTrue(GroqTranscriber.sameWords("kal meeting hai", "Kal meeting hai."))
         assertTrue("fillers and a stutter may go", GroqTranscriber.sameWords("um kal kal meeting hai", "Kal meeting hai."))
-        assertTrue(GroqTranscriber.sameWords("dont worry", "Don't worry."))
+        assertTrue(GroqTranscriber.sameWords("don't worry", "Don't worry."))
         assertFalse(GroqTranscriber.sameWords("kal meeting hai", "Kal miting hai."))
         assertFalse(GroqTranscriber.sameWords("kal meeting hai", "Meeting kal hai."))
         assertFalse(GroqTranscriber.sameWords("", ""))
@@ -260,7 +262,7 @@ class GroqSpeechTest {
         assertTrue(r.warmed.isEmpty())
     }
 
-    @Test fun whisperRulesAndTheFaithfulnessGuard() {
+    @Test fun whisperLanguageTokenLimitAndCleanUpRules() {
         assertNull(GroqTranscriber.whisperLanguage("", true))
         assertEquals("hi", GroqTranscriber.whisperLanguage("hi", true))
         assertNull(GroqTranscriber.whisperLanguage("en", true))
@@ -271,13 +273,54 @@ class GroqSpeechTest {
         assertEquals("First thought, second thought.", GroqTranscriber.cleanFormatted("First thought — second thought."))
         assertEquals("Expect 10-20 minutes, maybe less.", GroqTranscriber.cleanFormatted("Expect 10–20 minutes – maybe less."))
         assertEquals("Hello.", GroqTranscriber.cleanFormatted("<transcript>\n\"Hello.\"\n</transcript>"))
-        assertTrue(GroqTranscriber.faithful("um so i i think we should go", "So I think we should go."))
-        assertTrue(GroqTranscriber.faithful("what's up", "What's up?"))
-        assertFalse(GroqTranscriber.faithful("what's up", "Not much, how about you?"))
-        assertFalse(GroqTranscriber.faithful("what is the capital of france", "Paris is the capital."))
-        assertFalse(GroqTranscriber.faithful("hello there", "hello there " + "and more ".repeat(10)))
-        assertTrue(GroqTranscriber.faithful("मुझे यह meeting कल चाहिए", "Mujhe yeh meeting kal chahiye."))
-        assertFalse(GroqTranscriber.faithful("मैं कल आऊंगा", "I will come tomorrow."))
+    }
+
+    /** The formatting model may punctuate. It can never change what was said, in any script. */
+    @Test fun aFormattingReplyIsUsedOnlyWhenEveryWordAndNumberIsTheSame() {
+        val same = GroqTranscriber::sameWords
+        assertTrue(same("um so i i think we should go", "So I think we should go."))
+        assertTrue(same("what's up", "What's up?"))
+        assertTrue(same("first point second point", "First point.\n\nSecond point."))
+        assertTrue(same("it costs 1000 dollars", "It costs 1,000 dollars."))
+        assertFalse("a changed amount", same("Send 100 to Alice today", "Send 1000 to Alice today."))
+        assertFalse("a changed name", same("Send 100 to Alice today", "Send 100 to Alicia today."))
+        assertFalse(same("what's up", "Not much, how about you?"))
+        assertFalse(same("what is the capital of france", "Paris is the capital."))
+        assertFalse(same("hello there", "hello there " + "and more ".repeat(10)))
+        assertFalse("a dropped word", same("do not send it", "Do send it."))
+        assertTrue("Cyrillic", same("привет как дела", "Привет, как дела?"))
+        assertFalse(same("привет как дела", "Привет, как твои дела?"))
+        assertTrue("Arabic", same("مرحبا كيف حالك", "مرحبا، كيف حالك؟"))
+        assertFalse(same("مرحبا كيف حالك", "مرحبا، كيف الحال؟"))
+        assertTrue("Devanagari stays Devanagari without Hinglish", same("मैं कल आऊंगा", "मैं कल आऊंगा।"))
+        assertFalse("a translation", same("मैं कल आऊंगा", "I will come tomorrow."))
+        assertTrue("a script without spaces", same("今天天气很好我们去公园", "今天天气很好，我们去公园。"))
+        assertFalse(same("今天天气很好我们去公园", "今天天气不好，我们去公园。"))
+        assertFalse("nothing to compare", same("...", "..."))
+
+        val changed = run(groq(), heard("Send 100 to Alice today"), chat("Send 1000 to Alice today."))
+        assertEquals("the Whisper words are inserted", "Send 100 to Alice today", changed.of("result").single().getString("text"))
+        assertTrue(changed.logs.single { it.startsWith("punctuate ") }.endsWith("outcome=changed"))
+        val russian = run(groq(language = "ru"), heard("привет как дела"), chat("Привет, как твои дела?"))
+        assertEquals("привет как дела", russian.of("result").single().getString("text"))
+        assertTrue(GroqTranscriber.FORMAT_PROMPT.contains("never add, replace, correct, translate or reorder a word"))
+    }
+
+    @Test fun aLongRecordingGetsMoreTimeToUploadAndTheServiceWaitsThatLong() {
+        assertEquals(40_000L, GroqTranscriber.requestLimitMs(0))
+        assertEquals("30 s of speech", 68_800L, GroqTranscriber.requestLimitMs(30L * 32_000))
+        assertTrue("the longest recording gets minutes, not 40 s", GroqTranscriber.requestLimitMs(DirectVoiceTransport.MAX_PCM_BYTES.toLong()) > 300_000L)
+        val api = FakeApi(heard("Hello there"), chat("Hello there."))
+        val transport = DirectVoiceTransport(groq(), "operation", 17, {}, api.client, null, {}, {}, { _ -> }, { it() }, { _, _ -> })
+        transport.open()
+        val quiet = transport.finishLimitMs
+        val pcm = noisePcm(320_000)
+        assertTrue(transport.sendAudio(pcm, pcm.size))
+        val loaded = transport.finishLimitMs
+        assertEquals("10 s of audio adds the upload time of 10 s of audio", GroqTranscriber.requestLimitMs(320_000) - GroqTranscriber.requestLimitMs(0), loaded - quiet)
+        assertTrue(loaded >= GroqTranscriber.requestLimitMs(320_000) + GroqTranscriber.FORMAT_TIMEOUT_MS)
+        transport.finish()
+        transport.cancel()
     }
 
     @Test fun aPhoneWithOnlyAGroqKeyKeepsGroqUntilTheUserChooses() {

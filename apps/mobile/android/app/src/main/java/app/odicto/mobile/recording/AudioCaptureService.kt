@@ -85,6 +85,7 @@ class AudioCaptureService : Service() {
                     // The speech provider for Raw and AI: the user's choice, or the one this phone has a key for.
                     val (speechProvider, speechKey) = if (mode == "live") app.odicto.mobile.storage.SpeechProvider.GEMINI to ""
                         else app.odicto.mobile.storage.SpeechProvider.resolve(settings.speechProvider) { credentials.get("voice-$it") }
+                    if (mode != "live" && settings.speechProvider.isEmpty()) VoicePreferences.adoptSpeechProvider(this@AudioCaptureService, speechProvider)
                     DirectVoiceConfig(mode = mode, provider = settings.provider, model = settings.model, liveModel = settings.liveModel,
                         liveProvider = settings.liveProvider, openaiLiveModel = settings.openaiLiveModel,
                         spokenLanguage = settings.spokenLanguage,

@@ -9,9 +9,9 @@ object SpeechProvider {
     fun forStored(value: String?): String = value?.takeIf { it == GEMINI || it == GROQ } ?: ""
 
     /**
-     * The provider a recording uses. A choice the user made always wins. With no choice, a phone that holds a Groq key
+     * The provider a recording uses. A stored choice always wins. With nothing stored, a phone that holds a Groq key
      * and no Gemini key keeps Groq, so a user of a version before 1.11.0 dictates as before. Every other phone uses
-     * Gemini.
+     * Gemini. The first answer is stored ([VoicePreferences.adoptSpeechProvider]), so this second part runs once.
      */
     fun effective(stored: String?, geminiKey: Boolean, groqKey: Boolean): String =
         forStored(stored).ifEmpty { if (groqKey && !geminiKey) GROQ else GEMINI }

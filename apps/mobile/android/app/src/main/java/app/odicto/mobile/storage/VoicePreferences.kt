@@ -201,6 +201,17 @@ object VoicePreferences {
         preferences[intPreferencesKey(fine)]?.coerceIn(-1, 1_000_000)
             ?: (preferences[intPreferencesKey(legacy)] ?: -1).coerceIn(-1, 1000).let { if (it < 0) -1 else it * 1000 }
 
+    /**
+     * Stores [provider] as the speech provider when nothing is stored yet; a stored choice is never changed. Called the
+     * first time the app opens or records after an update, so from then on only the user's tap changes the provider:
+     * saving or removing a key cannot.
+     */
+    suspend fun adoptSpeechProvider(context: Context, provider: String) {
+        val value = SpeechProvider.forStored(provider).ifEmpty { return }
+        val key = stringPreferencesKey("voice_speech_provider")
+        context.applicationContext.dataStore.edit { p -> if (SpeechProvider.forStored(p[key]).isEmpty()) p[key] = value }
+    }
+
     suspend fun save(context: Context, value: VoiceSettings) {
         require(VocabularyHints.fits(value.vocabularyHints)) { "Keep vocabulary hints short" }
         context.applicationContext.dataStore.edit { p ->
