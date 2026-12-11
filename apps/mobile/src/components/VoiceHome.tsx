@@ -6,13 +6,14 @@ import { commitVocabulary } from '../lib/vocabularyHints';
 import { HomePage } from './voice/HomePage';
 import { SettingsPage } from './voice/SettingsPage';
 import { HistoryPage } from './voice/HistoryPage';
-import { menuHandled } from '../lib/menuHistory';
+import { menuHandled, menuHistory } from '../lib/menuHistory';
 import { HISTORY_LIMIT } from '../lib/historySearch';
 import {
   readEntry,
   type Page,
   type SettingsTopic,
 } from '../lib/settingsTopics';
+import { createTopicHistory } from '../lib/topicHistory';
 import { CircleAlert, History, Home, Info, Settings, X } from './voice/icons';
 import { ThemeToggle } from './voice/ThemeToggle';
 import { useAppearance } from './voice/useAppearance';
@@ -131,12 +132,10 @@ export function VoiceHome() {
   const [page, setPage] = useState<Page>('home');
   // The open Settings topic; null shows the list of topics.
   const [topic, setTopic] = useState<SettingsTopic | null>(null);
-  const topicOpen = useRef(false);
-  useEffect(() => {
-    topicOpen.current = topic !== null;
-  }, [topic]);
-  // A tab tapped inside a topic: the topic's history entry goes first, then the tab opens.
-  const pendingTab = useRef<Page | null>(null);
+  // The one owner of an open topic's history entry (lib/topicHistory).
+  const [topics] = useState(() =>
+    createTopicHistory(window.history, menuHistory()),
+  );
   const [entries, setEntries] = useState<HistoryItem[] | null>(null);
   const draft = useSettingsDraft(settings, saveForm);
   const { models, loading: loadingModels } = useOpenRouterModels(
@@ -156,13 +155,13 @@ export function VoiceHome() {
   );
   // The phone asks for Settings (the keyboard's settings key): show the list of topics.
   const showSettings = useCallback(() => {
-    if (topicOpen.current) {
-      window.history.back();
+    if (topics.isOpen()) {
+      topics.leave();
       return;
     }
     enterHistory('settings');
     setPage('settings');
-  }, []);
+  }, [topics]);
   useEffect(() => {
     if (openSettingsRequested > 0) showSettings();
   }, [openSettingsRequested, showSettings]);
@@ -200,9 +199,8 @@ export function VoiceHome() {
   const go = useCallback(
     (next: Page) => {
       // Inside a Settings topic, its history entry goes first. The pop below then opens `next`.
-      if (topicOpen.current) {
-        pendingTab.current = next === 'settings' ? null : next;
-        window.history.back();
+      if (topics.isOpen()) {
+        topics.leave(next);
         return;
       }
       if (next === 'home') {
@@ -214,37 +212,33 @@ export function VoiceHome() {
       enterHistory(next);
       void navigate(next);
     },
-    [navigate],
+    [navigate, topics],
   );
-  /** Opens a Settings topic. From the list it adds a history entry; from another topic it takes that topic's entry. */
-  const openTopic = useCallback((next: SettingsTopic) => {
-    const entry = { odicto: 'settings', topic: next };
-    if (topicOpen.current) window.history.replaceState(entry, '');
-    else window.history.pushState(entry, '');
-    topicOpen.current = true;
-    setTopic(next);
-    tap();
-  }, []);
+  const openTopic = useCallback(
+    (next: SettingsTopic) => {
+      topics.open(next);
+      setTopic(next);
+      tap();
+    },
+    [topics],
+  );
   // An open Select menu owns a history entry of its own (lib/menuHistory). Its pops, and any
   // entry marked `menu`, only close the menu; they never change the page.
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
       const state = event.state as { menu?: boolean } | null;
       if (menuHandled(event) || state?.menu) return;
-      const entry = readEntry(event.state);
-      topicOpen.current = entry.topic !== null;
+      const entry = topics.popped(event.state);
       setTopic(entry.topic);
-      const tab = pendingTab.current;
-      pendingTab.current = null;
-      if (tab && entry.page === 'settings' && entry.topic === null) {
-        go(tab);
+      if (entry.then) {
+        go(entry.then);
         return;
       }
       void navigate(entry.page);
     };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
-  }, [go, navigate]);
+  }, [go, navigate, topics]);
 
   const togglePause = () => void update({ paused: !settings?.paused });
   const toggleOverlay = async () => {
@@ -367,7 +361,7 @@ export function VoiceHome() {
               checkingUpdate={appUpdate.checking}
               topic={topic}
               onOpenTopic={openTopic}
-              onBack={() => window.history.back()}
+              onBack={() => topics.leave()}
             />
           )}
           {page === 'history' && (

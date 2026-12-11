@@ -63,7 +63,7 @@ import {
   type useVoiceSettings,
 } from './useVoiceSettings';
 import type { useSettingsDraft } from './useSettingsDraft';
-import { PersonalWords } from './PersonalWords';
+import { PersonalWordsView, usePersonalWords } from './PersonalWords';
 import { VocabularyTags } from './VocabularyTags';
 
 const TOPIC_ICON: Record<SettingsTopic, typeof ArrowLeft> = {
@@ -323,6 +323,7 @@ export function SettingsPage({
   const [modelSearch, setModelSearch] = useState('');
   const [languageSearch, setLanguageSearch] = useState('');
   const [liveModelSearch, setLiveModelSearch] = useState('');
+  const personalWords = usePersonalWords();
   const geminiLiveModel = normalizeGeminiLiveModel(draft.value('liveModel'));
   const spokenLanguage = settings?.spokenLanguage ?? '';
   const liveProvider = draft.value('liveProvider') ?? 'gemini';
@@ -1090,7 +1091,7 @@ export function SettingsPage({
                 />
               )}
             />
-            <PersonalWords disabled={off} />
+            <PersonalWordsView {...personalWords} disabled={off} />
             <Row
               title="Show text preview"
               secondary="Words under the voice status."
