@@ -4,9 +4,9 @@ import org.json.JSONArray
 import java.text.Normalizer
 import java.util.Locale
 
-/** A short, explicit spelling vocabulary sent only with Groq transcription requests. */
+/** A short, explicit spelling vocabulary, sent as `customVocabulary` with Gemini transcription requests and in the OpenAI Live prompt. */
 object VocabularyHints {
-    // A UTF-8 byte bound is conservative for Whisper's byte-level tokenizer, without shipping its tokenizer.
+    // The bound dates from Whisper's prompt limit. It stays, so a saved list is never rejected after an update.
     const val MAX_PROMPT_BYTES = 224
 
     fun normalize(terms: List<String>): List<String> = terms

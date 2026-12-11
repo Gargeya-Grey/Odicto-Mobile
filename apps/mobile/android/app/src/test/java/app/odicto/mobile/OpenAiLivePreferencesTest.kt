@@ -69,12 +69,12 @@ class OpenAiLivePreferencesTest {
 
     @Test fun providerAndEachModelPersistIndependently() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        VoicePreferences.save(context, VoiceSettings(liveProvider = "openai", openaiLiveModel = "gpt-realtime-whisper", liveModel = "fixture-gemini", model = "fixture-answer"))
+        VoicePreferences.save(context, VoiceSettings(liveProvider = "openai", openaiLiveModel = "gpt-realtime-whisper", liveModel = "gemini-transcribe-live-1", model = "fixture-answer"))
         val snapshot = MutableStateFlow(VoiceSettings())
         VoicePreferences.observe(flowOf(context.dataStore.data.first()), snapshot, MutableStateFlow(false))
         assertEquals("openai", snapshot.value.liveProvider)
         assertEquals("gpt-realtime-whisper", snapshot.value.openaiLiveModel)
-        assertEquals("fixture-gemini", snapshot.value.liveModel)
+        assertEquals("gemini-transcribe-live-1", snapshot.value.liveModel)
         assertEquals("fixture-answer", snapshot.value.model)
         val normalized = MutableStateFlow(VoiceSettings())
         VoicePreferences.publishSaved(normalized, VoiceSettings(liveProvider = "bad", openaiLiveModel = "bad"))
@@ -84,7 +84,7 @@ class OpenAiLivePreferencesTest {
 
     @Test fun optionalKeyAndProviderRoundTripWithoutChangingAiOrGeminiModel() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        runBlocking { VoicePreferences.save(context, VoiceSettings(liveModel = "fixture-gemini", model = "fixture-answer")) }
+        runBlocking { VoicePreferences.save(context, VoiceSettings(liveModel = "gemini-transcribe-live-1", model = "fixture-answer")) }
         VoicePreferences.initialize(context)
         val plugin = VoicePlugin()
         fun status(): JSObject { val call = Call(); plugin.status(call); await(call); return call.result!! }
@@ -96,7 +96,7 @@ class OpenAiLivePreferencesTest {
         assertEquals("openai", status().getString("liveProvider"))
         save(JSObject().put("keySize", "large"))
         assertEquals("gpt-realtime-whisper", status().getString("openaiLiveModel"))
-        assertEquals("fixture-gemini", status().getString("liveModel"))
+        assertEquals("gemini-transcribe-live-1", status().getString("liveModel"))
         assertEquals("fixture-answer", status().getString("model"))
         for (patch in listOf(
             JSObject().put("liveProvider", "unsupported"),

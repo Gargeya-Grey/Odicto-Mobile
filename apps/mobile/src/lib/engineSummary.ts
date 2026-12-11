@@ -1,11 +1,11 @@
 import type { VoiceSettings } from '../native/voice';
 import { DEFAULT_GEMINI_MODEL } from './geminiModels';
+import { normalizeGeminiLiveModel } from './liveTranscription';
 
-/** Raw mode always runs Groq Whisper, then one Groq formatting pass. */
-export const RAW_ENGINE = 'whisper-v3 · gpt-oss-120b';
+/** Raw mode, and the speech step of AI mode, always run Google's speech model. */
+export const RAW_ENGINE = 'gemini-transcribe-1';
 
 const DEFAULT_OPENROUTER = 'google/gemma-4-26b-a4b-it:free';
-const DEFAULT_GEMINI_LIVE = 'gemini-3.5-transcribe-live';
 const DEFAULT_OPENAI_LIVE = 'gpt-live-transcribe';
 
 /** Trailing slug parts that name a variant, not the model. */
@@ -48,8 +48,7 @@ export function engineLabel(settings: EngineSettings): string {
         settings.openaiLiveModel || DEFAULT_OPENAI_LIVE,
       )}`;
     return `Gemini Live · ${compactModelName(
-      settings.liveModel || DEFAULT_GEMINI_LIVE,
-      ['live'],
+      normalizeGeminiLiveModel(settings.liveModel),
     )}`;
   }
   if (settings.provider === 'openrouter')

@@ -1,0 +1,10 @@
+# Hindi words that are spelled the way Hindi would write some English word ("क्रम" and "crumb").
+# EnglishPhonetics never changes them. One word per line, without nukta.
+हैरान
+कर्ज
+क्रम
+सर्प
+पंचांग
+इंटजार
+मैंस
+क्रूस

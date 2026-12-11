@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { voice, type VoiceSettings } from '../../native/voice';
 import { onboarding, type OnboardingStatus } from '../../native/onboarding';
 import { createSerialQueue } from '../../lib/serialQueue';
+import { normalizeGeminiLiveModel } from '../../lib/liveTranscription';
 
 export const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-26b-a4b-it:free';
 
@@ -43,11 +44,12 @@ const KEY_FLAG: Record<KeyName, keyof VoiceSettings> = {
   openaiKey: 'openaiKeySet',
 };
 
-/** Fills settings an older native build does not report, then repairs retired models. */
+/** Fills settings an older native build does not report, then repairs retired models. A retired Live id reads as the current one, as the phone does. */
 export function normalize(value: VoiceSettings): VoiceSettings {
   value = {
     ...value,
     vocabularyHints: value.vocabularyHints ?? [],
+    liveModel: normalizeGeminiLiveModel(value.liveModel),
     liveProvider: value.liveProvider ?? 'gemini',
     openaiLiveModel: value.openaiLiveModel ?? 'gpt-live-transcribe',
     openaiKeySet: value.openaiKeySet ?? false,

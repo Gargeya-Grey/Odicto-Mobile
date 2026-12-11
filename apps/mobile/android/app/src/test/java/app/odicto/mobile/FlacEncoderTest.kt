@@ -266,6 +266,117 @@ class FlacEncoderTest {
         assertArrayEquals(copy, bytes)
     }
 
+    // ---- 6b. streaming output: drain, end, file ----
+
+    private fun join(parts: List<ByteArray>) = parts.fold(ByteArray(0)) { acc, part -> acc + part }
+
+    @Test fun drainedPiecesJoinToTheSameBytesAsTheFinishedFileFromByte42() {
+        for (total in intArrayOf(0, 1, 4_095, 4_096, 4_097, 20_000, 3 * 4_096 + 17)) {
+            val all = pcm(sweepPlusNoise(total))
+            val enc = FlacEncoder()
+            val parts = mutableListOf<ByteArray>()
+            var at = 0
+            while (at < all.size) { val n = minOf(1_280, all.size - at); enc.append(all, at, n); at += n; parts += enc.drain() }
+            enc.end()
+            parts += enc.drain()
+            val streamed = join(parts)
+            val file = enc.file()
+            val reference = FlacEncoder().apply { append(all) }.finish()
+            assertEquals("$total samples: same length as file()", file.size, streamed.size)
+            assertArrayEquals("$total samples: file() is what finish() always returned", reference, file)
+            assertArrayEquals("$total samples: byte-identical from byte 42", file.copyOfRange(42, file.size), streamed.copyOfRange(42, streamed.size))
+            assertEquals("fLaC", String(streamed, 0, 4, Charsets.ISO_8859_1))
+            assertEquals("the streamed header says unknown", Triple(0, 0, 0L), app.odicto.mobile.network.streamInfo(streamed))
+            assertEquals(total.toLong(), decode(file).total)
+        }
+    }
+
+    @Test fun theFirstDrainStartsWithTheFortyTwoByteHeaderOfUnknownLength() {
+        val enc = FlacEncoder()
+        val first = enc.drain()
+        assertEquals("a header and nothing else before any audio", 42, first.size)
+        assertEquals("fLaC", String(first, 0, 4, Charsets.ISO_8859_1))
+        assertEquals(0x80, first[4].toInt() and 0xFF)
+        assertEquals(Triple(0, 0, 0L), app.odicto.mobile.network.streamInfo(first))
+        assertEquals("the header goes out once", 0, enc.drain().size)
+
+        val more = FlacEncoder().apply { append(pcm(sine(5_000))) }
+        val chunk = more.drain()
+        assertTrue("header and the one complete frame", chunk.size > 42)
+        assertEquals(Triple(0, 0, 0L), app.odicto.mobile.network.streamInfo(chunk))
+    }
+
+    @Test fun drainIsEmptyWhenNoBlockIsCompleteAndAfterClear() {
+        val enc = FlacEncoder()
+        enc.drain()
+        enc.append(pcm(sine(100)))
+        assertEquals("100 samples are not a block yet", 0, enc.drain().size)
+        enc.append(pcm(sine(3_996)))
+        assertTrue("the block completes at 4096 samples", enc.drain().isNotEmpty())
+        assertEquals(0, enc.drain().size)
+        enc.append(pcm(sine(500)))
+        enc.clear()
+        assertEquals("nothing after clear()", 0, enc.drain().size)
+    }
+
+    @Test fun endEncodesTheRemainingSamplesAndStopsAcceptingAudio() {
+        val enc = FlacEncoder().apply { append(pcm(sine(5_000))) }
+        enc.drain()
+        enc.end()
+        assertTrue("the short last block is now complete", enc.drain().isNotEmpty())
+        assertEquals(0, enc.drain().size)
+        try { enc.append(ByteArray(2)); fail("append after end() must throw") } catch (_: IllegalStateException) {}
+        try { enc.end(); fail("a second end() must throw") } catch (_: IllegalStateException) {}
+        assertEquals(5_000L, enc.sampleCount)
+    }
+
+    @Test fun fileNeedsEndAndCarriesTheTrueHeader() {
+        val enc = FlacEncoder().apply { append(pcm(sweepPlusNoise(10_000))) }
+        try { enc.file(); fail("file() before end() must throw") } catch (_: IllegalStateException) {}
+        enc.end()
+        val file = enc.file()
+        val (minFrame, maxFrame, total) = app.odicto.mobile.network.streamInfo(file)
+        assertEquals(10_000L, total)
+        assertTrue("real frame sizes", minFrame > 0 && maxFrame >= minFrame)
+        val decoded = decode(file)
+        assertEquals(decoded.frameSizes.min(), minFrame); assertEquals(decoded.frameSizes.max(), maxFrame)
+        assertArrayEquals("file() is repeatable", file, enc.file())
+        val empty = FlacEncoder().apply { end() }.file()
+        assertEquals(42, empty.size)
+        assertEquals(Triple(0, 0, 0L), app.odicto.mobile.network.streamInfo(empty))
+    }
+
+    @Test fun finishAfterDrainingStillReturnsTheWholeFile() {
+        val all = pcm(sweepPlusNoise(12_000))
+        val reference = FlacEncoder().apply { append(all) }.finish()
+        val enc = FlacEncoder().apply { append(all) }
+        enc.drain(); enc.drain()
+        assertArrayEquals(reference, enc.finish())
+    }
+
+    @Test fun clearWorksAfterEndAndTheBytesAlreadyDrainedStayValid() {
+        val enc = FlacEncoder().apply { append(pcm(sine(9_000))) }
+        enc.end()
+        val chunk = enc.drain()
+        val copy = chunk.copyOf()
+        enc.clear()
+        assertEquals(0, enc.drain().size)
+        try { enc.file(); fail("file() after clear() must throw") } catch (_: IllegalStateException) {}
+        enc.clear()
+        assertArrayEquals("a drained piece belongs to its reader", copy, chunk)
+    }
+
+    @Test fun anOddTrailingByteWaitsForItsPartnerInTheStreamToo() {
+        val all = pcm(sine(10))
+        val enc = FlacEncoder()
+        enc.append(all, 0, 3)
+        assertEquals(1L, enc.sampleCount)
+        enc.append(all, 3, 1)
+        assertEquals(2L, enc.sampleCount)
+        enc.end()
+        assertEquals(2L, decode(enc.file()).total)
+    }
+
     // ---- 7. speed ----
 
     @Test fun thirtySecondsEncodeQuickly() {

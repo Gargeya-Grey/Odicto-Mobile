@@ -1,4 +1,4 @@
-// Language tokens supported by Whisper. Keep codes aligned with native SpokenLanguage.
+// Short codes the phone stores. Native maps each to a BCP-47 `languageCodes` value for Gemini; a language Gemini does not list is sent as automatic detection. Keep codes aligned with native SpokenLanguage.
 export const SPOKEN_LANGUAGE_OPTIONS = [
   { value: '', label: 'Automatic' },
   { value: 'af', label: 'Afrikaans' },

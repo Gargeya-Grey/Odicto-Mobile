@@ -87,12 +87,11 @@ class AudioCaptureService : Service() {
                         spokenLanguage = settings.spokenLanguage,
                         vocabularyHints = settings.vocabularyHints,
                         hinglishOutput = settings.hinglishOutput,
-                        // Raw always runs the Groq formatting pass; the Whisper transcript stays the fallback.
-                        groqSmartPunctuation = true,
                         selectedText = if (mode == "ai") selectedText else "",
                         systemPrompt = if (mode == "ai") settings.systemPrompt else "",
                         systemPromptMode = app.odicto.mobile.dictation.PromptMode.forStored(settings.systemPromptMode, settings.systemPrompt),
-                        groqKey = if (mode != "live") credentials.get("voice-groq").orEmpty() else "",
+                        // Raw and the speech step of AI use gemini-transcribe-1 with the user's Gemini key.
+                        speechKey = if (mode != "live") credentials.get("voice-gemini").orEmpty() else "",
                         answerKey = if (mode == "ai") credentials.get("voice-${settings.provider}").orEmpty() else "",
                         liveKey = if (mode == "live") credentials.get("voice-${settings.liveProvider}").orEmpty() else "")
                 }
@@ -119,6 +118,8 @@ class AudioCaptureService : Service() {
                 }
                 "interim" -> { updateVoice { it.copy(interim = event.getString("text")) }; streamLive() }
                 "final" -> { updateVoice { it.copy(finalText = event.getString("text"), interim = "") }; streamLive() }
+                // A status line from the transport, such as a provider that is busy. The session goes on.
+                "notice" -> updateVoice { it.copy(message = event.getString("text")) }
                 "processing" -> updateVoice { it.copy(message = if (it.mode == "ai") "Writing your answer…" else "Finishing…") }
                 "result" -> {
                     if (event.getString("operationId") != operation || event.getLong("editorSession") != editor) return
@@ -221,7 +222,7 @@ class AudioCaptureService : Service() {
         finishing = true
         scope.launch {
             capture?.join(); try { audio.stop() } catch (_: Exception) {}; audio.release(); if (recorder === audio) recorder = null
-            // A muted microphone gives pure zeros: say so here rather than upload silence to Groq.
+            // A muted microphone gives pure zeros: say so here rather than transcribe silence.
             if (CaptureTail.digitalSilence(VoiceSession.state.value.mode, maxPeak)) { error("No speech heard. Try again."); return@launch }
             sendFinish()
         }
@@ -247,8 +248,8 @@ class AudioCaptureService : Service() {
         timeout?.cancel(); timeout = scope.launch {
             if (VoiceSession.state.value.mode == "live") {
                 delay(transport?.liveFinalizationWaitMs ?: 3_000L); transport?.finishLiveFallback()
-                delay(1_000)
-            } else delay(50_000)
+                delay(transport?.liveFallbackWaitMs ?: 1_000L)
+            } else delay(transport?.finishLimitMs ?: 50_000L)
             if (!ended) error("Could not finish in time. Try again.")
         }
     }

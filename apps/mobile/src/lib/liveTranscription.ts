@@ -3,12 +3,27 @@ export const OPENAI_LIVE_MODELS = [
   { value: 'gpt-realtime-whisper', label: 'GPT Realtime Whisper' },
 ] as const;
 
+/** The only Gemini Live model. Odicto sends nothing else to Gemini Live. */
+export const DEFAULT_GEMINI_LIVE_MODEL = 'gemini-transcribe-live-1';
+
 // Dedicated transcription model documented by Google; conversational audio models use a different setup.
 export const GEMINI_LIVE_MODELS = [
-  { value: 'gemini-3.5-transcribe-live', label: 'Gemini 3.5 Transcribe Live' },
+  { value: DEFAULT_GEMINI_LIVE_MODEL, label: 'Gemini Transcribe Live 1' },
 ] as const;
 
-export function geminiLiveModelGroups(search: string, current: string) {
+/** Older builds saved this id. The phone reads it as the current model, so the app does too. */
+const RETIRED_GEMINI_LIVE_MODELS = new Set(['gemini-3.5-transcribe-live']);
+
+/** The model the phone will use for a stored id: blank or retired reads as the current one. */
+export function normalizeGeminiLiveModel(stored: string | undefined): string {
+  const id = (stored ?? '').trim();
+  return id === '' || RETIRED_GEMINI_LIVE_MODELS.has(id)
+    ? DEFAULT_GEMINI_LIVE_MODEL
+    : id;
+}
+
+export function geminiLiveModelGroups(search: string, rawCurrent: string) {
+  const current = normalizeGeminiLiveModel(rawCurrent);
   const query = search.trim().toLowerCase();
   const matches = (option: { value: string; label: string }) =>
     `${option.label} ${option.value}`.toLowerCase().includes(query);
@@ -25,7 +40,8 @@ export function geminiLiveModelGroups(search: string, current: string) {
   ];
 }
 
-export function geminiLiveModelLabel(current: string) {
+export function geminiLiveModelLabel(rawCurrent: string) {
+  const current = normalizeGeminiLiveModel(rawCurrent);
   return (
     GEMINI_LIVE_MODELS.find((option) => option.value === current)?.label ??
     current

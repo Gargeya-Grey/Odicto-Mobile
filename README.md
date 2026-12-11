@@ -1,10 +1,10 @@
 # Odicto Mobile
 
-Odicto is an Android voice input app with a native keyboard microphone, an optional floating control, and React/Capacitor settings. Voice requests go directly from the phone to the selected provider using keys stored with Android Keystore. No computer or Odicto backend is required for Android dictation.
+Odicto is an Android voice input app with a native keyboard microphone, an optional floating control, and React/Capacitor settings. Voice requests go directly from the phone to the selected provider using keys stored with Android Keystore. Odicto has no server: no computer and no backend takes part in dictation.
 
-- **Raw:** Groq Whisper (`whisper-large-v3`) transcribes speech after release, followed by a fast `openai/gpt-oss-120b` formatting pass that fixes punctuation, capitalization, and paragraph breaks while keeping your exact words. It enforces strict anti-AI-slop rules (no em-dashes, en-dashes, curly quotes, markdown, or AI clichés) plus a deterministic dash stripper so output always reads like a human typed it.
-- **AI:** Groq transcribes the instruction, then Gemini or OpenRouter answers or edits explicitly selected text.
-- **Live:** Gemini Live streams words into the original editor without pasting a second copy at completion.
+- **Raw:** `gemini-transcribe-1`, Google's speech model, transcribes your speech with punctuation, capitals and numbers already in place and with fillers removed. Odicto compresses the recording on the phone and uploads it while you are still speaking, so only the last fraction of a second is left to send when you release. If Google is busy (HTTP 503), Odicto sends the same recording again, up to 4 more times. A fixed clean-up on the phone then replaces long dashes and curly quotes, so the text reads as typed.
+- **AI:** `gemini-transcribe-1` transcribes the instruction, then Gemini or OpenRouter answers or edits explicitly selected text.
+- **Live:** Gemini Live (`gemini-transcribe-live-1`) streams words into the original editor without pasting a second copy at completion. If the connection drops, Odicto reconnects and replays the audio it kept in memory, and if Live cannot finish or its final words are late, it transcribes that audio with `gemini-transcribe-1`.
 
 Odicto follows your phone's light or dark setting. The **Light / Dark** button in the header switches the app, the keyboard and the floating microphone together; **Settings → Appearance → System** goes back to following the phone.
 
@@ -15,7 +15,7 @@ Settings includes touch feedback, an optional text preview, provider configurati
 1. On your Android phone (Android 6.0 or newer), open the [latest release](https://github.com/Gargeya-Grey/Odicto-Mobile/releases) and download the `Odicto-v*.apk` file.
 2. Open the file and allow the install when Android asks.
 3. Open Odicto, enable the Odicto keyboard, and grant the microphone permission.
-4. Add your own [Groq API key](https://console.groq.com/keys) in **Settings → Connections**.
+4. Add your own [Gemini API key](https://aistudio.google.com/apikey) in **Settings → Connections**. Raw, AI speech and Gemini Live all use it. Odicto no longer uses Groq. If you saved a Groq key earlier, Settings shows one row for it with a **Remove** action.
 
 **Staying up to date.** When you open Odicto it checks, at most once an hour, whether a newer release exists and shows an **Odicto X is available** card on Home. Tap **Download**, open the file when it finishes, and Android updates Odicto in place; your keys and history stay. This is the only request Odicto makes on its own, and it sends nothing about you. Turn it off in **Settings → Updates**.
 
@@ -25,10 +25,8 @@ Odicto is in beta. Please [report bugs and send feedback](https://github.com/Gar
 
 ## Stack
 
-- `apps/mobile`: React, Vite, Capacitor, Kotlin Android IME/overlay/recording
-- `apps/api`: separate Fastify web/backend implementation; not used by Android voice
-- `packages/contracts`: versioned Zod API contracts
-- `packages/domain`: provider-neutral filters and dictation state rules
+- `apps/mobile/android`: Kotlin keyboard (IME), floating control, recording, provider requests and insertion
+- `apps/mobile/src`: React, Vite and Capacitor screens for onboarding, settings and history
 
 ## Development
 
@@ -39,17 +37,10 @@ npm ci --include=dev --include=optional
 npm run verify
 ```
 
-For the separate web/backend implementation, copy `apps/api/.env.example` to `apps/api/.env`, configure it as described in [Environment](docs/environment.md), and run the API and web UI in separate terminals:
-
-```bash
-npm run dev
-npm run dev:mobile
-```
-
 Android:
 
 ```bash
-npm run build --workspace @odicto/mobile
+npm run build
 npm run android:sync
 npm run android:open
 ```
@@ -64,9 +55,9 @@ The single `app.odicto.mobile` build inserts text through the Odicto keyboard on
 
 Older `app.odicto.mobile.legacy` installations have separate local data. Installing the unified APK does not migrate their history, settings, clipboard items, or Keystore keys. Do not uninstall or clear an old installation without explicit data-loss approval. Generated flavor APKs left in build directories are obsolete outputs, not supported alternatives.
 
-iOS, accounts, billing, and managed production services are deferred. Tablet viewport checks do not establish physical-tablet microphone or IME reliability.
+iOS, accounts and billing are not built. Tablet viewport checks do not establish physical-tablet microphone or IME reliability.
 
-See `docs/architecture.md`, `docs/android-development.md`, `docs/environment.md`, and `docs/privacy-and-security.md`.
+See `docs/architecture.md`, `docs/android-development.md`, and `docs/privacy-and-security.md`.
 
 ## License
 

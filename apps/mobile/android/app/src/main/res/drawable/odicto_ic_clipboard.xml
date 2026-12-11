@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- clipboard: rounded board with a clip tab at the top centre and two text lines -->
+<!-- clipboard: an outline board with a solid clip. No text lines: at this size they are noise. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M9,5 H8 A2.5,2.5 0 0 0 5.5,7.5 V17.5 A2.5,2.5 0 0 0 8,20 H16 A2.5,2.5 0 0 0 18.5,17.5 V7.5 A2.5,2.5 0 0 0 16,5 H15" />
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M9,6.75 V4.75 A1.25,1.25 0 0 1 10.25,3.5 H13.75 A1.25,1.25 0 0 1 15,4.75 V6.75 Z" />
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.75" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M9,11.75 H15 M9,15.25 H12.75" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8.6,5.25 H8 A2.5,2.5 0 0 0 5.5,7.75 V18 A2.5,2.5 0 0 0 8,20.5 H16 A2.5,2.5 0 0 0 18.5,18 V7.75 A2.5,2.5 0 0 0 16,5.25 H15.4" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M10.1,3.1 H13.9 A1.5,1.5 0 0 1 15.4,4.6 V5.9 A1.5,1.5 0 0 1 13.9,7.4 H10.1 A1.5,1.5 0 0 1 8.6,5.9 V4.6 A1.5,1.5 0 0 1 10.1,3.1 Z" />
 </vector>

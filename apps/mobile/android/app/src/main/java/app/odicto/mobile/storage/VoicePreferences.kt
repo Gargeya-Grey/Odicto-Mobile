@@ -74,7 +74,7 @@ data class VoiceSettings(
      */
     val anchorX: Int = -1,
     val anchorY: Int = -1,
-    val liveModel: String = "gemini-3.5-transcribe-live",
+    val liveModel: String = LiveProvider.DEFAULT_GEMINI_MODEL,
     val liveProvider: String = LiveProvider.GEMINI,
     val openaiLiveModel: String = LiveProvider.DEFAULT_OPENAI_MODEL,
     val spokenLanguage: String = SpokenLanguage.AUTOMATIC,
@@ -88,7 +88,7 @@ data class VoiceSettings(
     val polishSystemPromptMode: String = "append",
     val showTextPreview: Boolean = true,
     val paused: Boolean = false,
-    /** Asks Groq and Live for Hindi in Latin script and converts any Devanagari output on the device. */
+    /** Hindi in Latin script with English words in English spelling: converted on the device from what Gemini or OpenAI wrote. */
     val hinglishOutput: Boolean = false,
     val keys: KeySettings = KeySettings(),
     /** True only for Polish settings obtained from a successful DataStore read. */
@@ -157,7 +157,7 @@ object VoicePreferences {
                     y = preferences[intPreferencesKey("voice_y")] ?: -1,
                     anchorX = readAnchor(preferences, "voice_anchor_fx", "voice_anchor_x"),
                     anchorY = readAnchor(preferences, "voice_anchor_fy", "voice_anchor_y"),
-                    liveModel = preferences[stringPreferencesKey("voice_live_model")] ?: "gemini-3.5-transcribe-live",
+                    liveModel = LiveProvider.geminiModelForStored(preferences[stringPreferencesKey("voice_live_model")]),
                     liveProvider = LiveProvider.forStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_live_provider" }?.value as? String),
                     openaiLiveModel = LiveProvider.openaiModelForStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_openai_live_model" }?.value as? String),
                     spokenLanguage = SpokenLanguage.forStored(preferences.asMap().entries.firstOrNull { it.key.name == "voice_spoken_language" }?.value),
@@ -205,7 +205,7 @@ object VoicePreferences {
             p[stringPreferencesKey("voice_provider")] = value.provider; p[stringPreferencesKey("voice_model")] = value.model
             p[booleanPreferencesKey("voice_haptics")] = value.haptics; p[intPreferencesKey("voice_x")] = value.x; p[intPreferencesKey("voice_y")] = value.y
             p[intPreferencesKey("voice_anchor_fx")] = value.anchorX; p[intPreferencesKey("voice_anchor_fy")] = value.anchorY
-            p[stringPreferencesKey("voice_live_model")] = value.liveModel
+            p[stringPreferencesKey("voice_live_model")] = LiveProvider.geminiModelForStored(value.liveModel)
             p[stringPreferencesKey("voice_live_provider")] = LiveProvider.forStored(value.liveProvider)
             p[stringPreferencesKey("voice_openai_live_model")] = LiveProvider.openaiModelForStored(value.openaiLiveModel)
             p[stringPreferencesKey("voice_spoken_language")] = SpokenLanguage.forStored(value.spokenLanguage)

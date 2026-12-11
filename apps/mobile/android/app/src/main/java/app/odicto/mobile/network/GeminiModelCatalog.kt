@@ -69,7 +69,7 @@ class GeminiModelCatalog(client: OkHttpClient? = null) {
                     if (!id.startsWith("gemini-") || !MODEL_ID.matches(id) || SPECIALIZED_MODEL.containsMatchIn(id)) continue
                     val rawName = (item.opt("displayName") as? String).orEmpty()
                     val name = rawName.filterNot { it.isISOControl() }.trim().take(128).ifBlank { id }
-                    models.putIfAbsent(id, GeminiCatalogModel(id, name))
+                    if (id !in models) models[id] = GeminiCatalogModel(id, name)
                 }
                 val next = if (response.has("nextPageToken")) response.opt("nextPageToken") as? String
                     ?: throw GeminiCatalogException("Could not read Gemini models. Try again.") else null

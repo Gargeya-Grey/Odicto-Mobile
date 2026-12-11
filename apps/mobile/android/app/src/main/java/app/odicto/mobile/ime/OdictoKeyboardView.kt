@@ -103,10 +103,19 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     /** Drawn in [dispatchDraw] so the letter is visible on every row, including the top one. */
     private var magnifierText: String? = null
     private var magnifierAnchor: Rect? = null
+    /** The comma hold in progress. Whoever ends it gets the redraw here, so an open strip never stays on screen. */
     private var punctual: ActivePunct? = null
+        set(value) {
+            val shown = field?.strip != null
+            field = value
+            if (shown) invalidate()
+        }
     private var punctualShow: Runnable? = null
     private var enterKind = ImeActions.Kind.NEWLINE
     private var enterLabel: String? = null
+    /** The action key also offers a new line on a hold. Then its action waits for the release. */
+    private var enterNewLine = false
+    private var pendingEnter: Cell? = null
     private var activePage: Page = Page.LETTERS
     // Read once from this view's own context, which is built for the day or night palette; a theme change
     // rebuilds the keyboard, so nothing here needs to repaint live.
@@ -116,9 +125,6 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         color = context.getColor(R.color.odicto_key_label)
         textAlign = Paint.Align.CENTER
     }
-    private val stripSelectedInk = context.getColor(R.color.odicto_strip_selected_ink)
-    private val stripFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.odicto_strip_fill) }
-    private val stripSelected = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.odicto_strip_selected) }
     private val popFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.odicto_popup_fill) }
     private val popEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.odicto_popup_edge)
@@ -199,6 +205,9 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     /** The choices of the open hold strip, left to right, or null while none is open. */
     internal fun visibleHold(): List<String>? = hold?.options
+    /** The marks of the comma or period strip while it is open, in drawn order. */
+    internal fun visiblePunctuation(): List<String>? = punctual?.strip?.options
+    internal fun selectedPunctuation(): String? = punctual?.let { active -> active.strip?.options?.getOrNull(active.index) }
 
     /** The choice a release would type now, or null. */
     internal fun selectedHold(): String? = hold?.let { it.options.getOrNull(it.index) }
@@ -242,10 +251,21 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     internal fun enterAction(): ImeActions.Kind = enterKind
 
-    internal fun setEnterAction(kind: ImeActions.Kind, label: String? = kind.label) {
+    /**
+     * What the bottom-right key does. With [newLine], an action key (Done, Send and the like) also types a new line
+     * when it is held: the action then fires on release, as it must once a hold can mean something else.
+     */
+    internal fun setEnterAction(kind: ImeActions.Kind, label: String? = kind.label, newLine: Boolean = false) {
         enterKind = kind
         enterLabel = label
+        enterNewLine = newLine && kind != ImeActions.Kind.NEWLINE
         applyEnterFace()
+    }
+
+    /** The labels of the keys that show the mark for "a hold offers more", in layout order. */
+    internal fun keysMarkedForHold(): List<String> = (0 until childCount).flatMap { row ->
+        val line = getChildAt(row) as? LinearLayout ?: return@flatMap emptyList()
+        (0 until line.childCount).mapNotNull { (line.getChildAt(it) as? KeyCap)?.takeIf { cap -> cap.more }?.contentDescription?.toString() }
     }
 
     internal fun keyGapDp(): Float = 2f
@@ -418,6 +438,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             // The number row above QWERTY is drawn a step smaller so the letters lead the grid; the row keeps its height.
             val calm = letters && spec.key == Key.CHARACTER && spec.output.singleOrNull()?.isDigit() == true
             val cap = KeyCap(context, spec, keyColors, quick, activePage.isNumpad && !quick, symbol, calm)
+            // Comma and period open a strip of marks on a hold. A letter's corner symbol already says so.
+            cap.more = spec.key == Key.CHARACTER && !activePage.isNumpad && Punctuation.options(spec.output) != null
             cap.setOnClickListener { cancelTouch(); press(spec) }
             if (spec.key == Key.CHARACTER && spec.output.singleOrNull()?.isLetter() == true) {
                 cap.setOnLongClickListener {
@@ -558,6 +580,13 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 if (cap.spec.key == Key.ENTER) {
                     cap.setActionLabel(enterLabel)
                     cap.setAccent(emphasizeEnter())
+                    cap.more = enterNewLine
+                    if (cap.newLineAction != View.NO_ID) androidx.core.view.ViewCompat.removeAccessibilityAction(cap, cap.newLineAction)
+                    cap.newLineAction = if (!enterNewLine) View.NO_ID else androidx.core.view.ViewCompat.addAccessibilityAction(cap, "New line") { _, _ ->
+                        cancelTouch()
+                        press(cap.spec.copy(output = "\n"))
+                        true
+                    }
                 }
             }
         }
@@ -616,9 +645,14 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                     releaseActive()
                 } else resetGlide()
                 val owner = primaryId
+                val stripOpen = hold != null
                 abandonHold()
                 abandonPunctuation()
                 commitPendingLetter()
+                // A waiting action follows the rule of a release: its finger is still on the key, and no open
+                // strip had taken the decision. Otherwise the second finger sends nothing for it.
+                val first = event.findPointerIndex(owner)
+                if (stripOpen || first < 0) pendingEnter = null else commitPendingEnter(event.getX(first), event.getY(first))
                 flushPendingSpace()
                 if (owner != -1 && primaryId != owner) return true
                 val touched = touchEntryNanos
@@ -742,6 +776,13 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             }.also { handler.postDelayed(it, 250L) }
             return
         }
+        if (cell.spec.key == Key.ENTER && enterNewLine) {
+            // The action waits for the release: a hold turns it into a new line, and a slide off the key drops it.
+            tapFeedback(touchAtNanos)
+            pendingEnter = cell
+            armEnterHold(cell, x)
+            return
+        }
         val submitOnRelease = if (cell.cap.hint != null) deferLetter?.invoke() else null
         if (submitOnRelease != null) {
             val letter = characterSpec(cell.spec, touchAtNanos, tapFeedback(touchAtNanos))
@@ -758,7 +799,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         armGlide(cell, x, y, dispatched, typed = true, capsLock = capsAtPress)
         revealPreview(cell, dispatched.output)
         if (cell.spec.key != Key.BACKSPACE) {
-            armPunctuation(cell)
+            armPunctuation(cell, x, y)
             if (cell.cap.hint != null && holdCapture != null) armHold(cell, x, dispatched)
         }
     }
@@ -904,21 +945,50 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                     val replace = holdCapture?.invoke(letter) ?: return
                     { replace(it) }
                 }
-                openHold(cell, HoldSymbols.choices(letter.output), accept)
+                openHold(cell, HoldSymbols.choices(letter.output), accept = accept)
             }
         }
         holdShow = show
         handler.postDelayed(show, HOLD_MS)
     }
 
-    private fun openHold(cell: Cell, choices: List<String>, accept: (String) -> Unit) {
-        val cellPx = punctCellPx()
+    /**
+     * An action key that offers a new line: the strip opens with the new line under the finger and the action one
+     * cell away, so a press that only lasted long can still slide to the action. Off the strip, nothing is sent.
+     */
+    private fun armEnterHold(cell: Cell, x: Float) {
+        holdX = x
+        holdBounds = cell.rect
+        val show = object : Runnable {
+            override fun run() {
+                if (activeCell !== cell || holdShow !== this || pendingEnter !== cell) return
+                holdShow = null
+                holdBounds = null
+                val action = enterLabel ?: enterKind.label ?: return
+                openHold(cell, listOf(NEW_LINE, action), ENTER_CELL_DP * density) { choice ->
+                    onKey.onKey(if (choice == NEW_LINE) cell.spec.copy(output = "\n") else cell.spec)
+                }
+            }
+        }
+        holdShow = show
+        handler.postDelayed(show, HOLD_MS)
+    }
+
+    /** Sends a waiting action. After a release it needs the finger still on its key, as any button does. */
+    private fun commitPendingEnter(x: Float = Float.NaN, y: Float = Float.NaN) {
+        val cell = pendingEnter ?: return
+        pendingEnter = null
+        if (!x.isNaN() && (x < cell.rect.left || x >= cell.rect.right || y < cell.rect.top || y >= cell.rect.bottom)) return
+        onKey.onKey(cell.spec)
+    }
+
+    private fun openHold(cell: Cell, choices: List<String>, cellPx: Float = punctCellPx(), accept: (String) -> Unit) {
         val margin = 2f * density
         val stripWidth = cellPx * choices.size
         val roomOnRight = width - margin - holdX
         val home = if (choices.size == 2 && roomOnRight < cellPx * 1.5f && holdX - margin > roomOnRight) 1 else 0
         val left = (holdX - cellPx * (home + 0.5f)).coerceIn(margin, (width - stripWidth - margin).coerceAtLeast(margin))
-        val active = HoldChoice(HoldSymbols.arrange(choices, home), cell.face, left, home, accept)
+        val active = HoldChoice(HoldSymbols.arrange(choices, home), cell.face, left, home, cellPx, accept)
         hold = active
         clearPreview()
         tapFeedback()
@@ -934,11 +1004,12 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             return
         }
         val active = hold ?: return
-        val cellPx = punctCellPx()
+        val cellPx = active.cellPx
         // Half a cell of grace on each side and the whole key below: a thumb that rolls stays on its
         // choice. Farther than that selects nothing, and the release keeps the letter already typed.
-        val inside = x >= active.left - cellPx / 2f && x < active.left + cellPx * active.options.size + cellPx / 2f &&
-            y >= holdTop(active) - cellPx && y < active.anchor.bottom + active.anchor.height() / 2f
+        val grace = punctCellPx() / 2f
+        val inside = x >= active.left - grace && x < active.left + cellPx * active.options.size + grace &&
+            y >= holdTop(active) - grace * 2f && y < active.anchor.bottom + active.anchor.height() / 2f
         val next = if (inside) Punctuation.indexFromLeft(active.options.size, active.left, x, cellPx) else -1
         if (next == active.index) return
         active.index = next
@@ -976,9 +1047,12 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         }
         resetGlide()
         trackHold(event.getX(event.actionIndex), event.getY(event.actionIndex))
-        val chosen = hold?.takeIf { it.index >= 0 }
+        val strip = hold
+        val chosen = strip?.takeIf { it.index >= 0 }
         abandonHold()
         chosen?.let { it.accept(it.options[it.index]) }
+        // An open strip decided for the action key; without one, the release on the key is the action.
+        if (strip != null) pendingEnter = null else commitPendingEnter(event.getX(event.actionIndex), event.getY(event.actionIndex))
         commitPendingLetter()
         finishPunctuation()
         commitSpaceIfTap()
@@ -1018,23 +1092,29 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     }
 
     /**
-     * Comma and period insert on touch-down, same as every other key. Holding, or sliding off the
-     * key, opens the neighbours. Releasing on a different symbol replaces the one just inserted.
+     * Comma and period insert on touch-down, same as every other key. Holding, or a slide away from
+     * where the finger landed, opens the neighbours with the first mark chosen. Another mark needs a
+     * deliberate move ([Punctuation.Strip.index]). Releasing replaces the mark just inserted.
      */
-    private fun armPunctuation(cell: Cell) {
+    private fun armPunctuation(cell: Cell, x: Float, y: Float) {
         if (activePage.isNumpad) return
-        val options = Punctuation.options(cell.spec.output) ?: return
-        val home = Punctuation.homeIndex(cell.spec.output)
-        punctual = ActivePunct(options, Rect(cell.face), home, false, cell.spec.output)
-        val show = Runnable {
-            val active = punctual ?: return@Runnable
-            if (!active.visible) {
-                active.visible = true
-                invalidate()
-            }
-        }
+        if (Punctuation.options(cell.spec.output) == null) return
+        val active = ActivePunct(Rect(cell.face), cell.spec.output, x, y)
+        punctual = active
+        val show = Runnable { if (punctual === active) openPunctuation(active, active.fingerX) }
         punctualShow = show
         handler.postDelayed(show, PUNCT_SHOW_MS)
+    }
+
+    /** Opens the strip with its first mark over [originX]. The tick says the comma is now that mark. */
+    private fun openPunctuation(active: ActivePunct, originX: Float) {
+        if (active.strip != null) return
+        val strip = Punctuation.open(active.inserted, originX, width.toFloat(), punctCellPx(), 2f * density) ?: return
+        active.strip = strip
+        active.index = strip.home
+        clearPreview()
+        tapFeedback()
+        invalidate()
     }
 
     private fun trackPunctuation(event: MotionEvent) {
@@ -1042,29 +1122,33 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         val pointer = event.findPointerIndex(primaryId).coerceAtLeast(0)
         val x = event.getX(pointer)
         val y = event.getY(pointer)
-        val dx = x - active.anchor.centerX()
-        val dy = active.anchor.centerY() - y
-        // A fast tap always drifts a few pixels. Only a deliberate slide opens the strip,
-        // otherwise the release deletes the mark and types a different one.
-        val slide = PUNCT_SLIDE_DP * density
-        val opened = !active.visible && (abs(dx) > slide || dy > slide)
-        if (opened) active.visible = true
-        if (!active.visible) return
-        val next = Punctuation.indexFromLeft(active.options.size, stripLeft(active), x, punctCellPx())
-        val moved = next != active.index
-        if (moved) {
-            active.index = next
-            tapFeedback()
+        active.fingerX = x
+        if (active.strip == null) {
+            // A fast tap always drifts a few pixels. Only a deliberate slide opens the strip, and it is
+            // measured from where the finger landed: measured from the middle of the key, a tap near
+            // the key's edge was already most of a slide.
+            val slide = PUNCT_SLIDE_DP * density
+            when {
+                // A sideways slide already says how far to go.
+                abs(x - active.downX) > slide -> openPunctuation(active, active.downX)
+                active.downY - y > slide -> openPunctuation(active, x)
+                else -> return
+            }
         }
-        if (opened || moved) invalidate()
+        val strip = active.strip ?: return
+        val next = strip.index(x, active.index)
+        if (next == active.index) return
+        active.index = next
+        tapFeedback()
+        invalidate()
     }
 
     private fun finishPunctuation() {
         val active = punctual ?: return
         punctual = null
         clearPunctualShow()
-        if (!active.visible) return
-        val chosen = active.options[active.index]
+        val strip = active.strip ?: return
+        val chosen = strip.options[active.index]
         if (chosen == active.inserted) return
         onKey.onKey(backspaceSpec(0))
         onKey.onKey(KeySpec(Key.CHARACTER, chosen, chosen, 1f))
@@ -1103,9 +1187,10 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             drawHold(canvas, choices)
             return
         }
-        val strip = punctual
-        if (strip != null && strip.visible) {
-            drawPunctuation(canvas, strip)
+        val marks = punctual
+        val strip = marks?.strip
+        if (marks != null && strip != null) {
+            drawPunctuation(canvas, strip, marks.index)
             return
         }
         val text = magnifierText ?: return
@@ -1133,64 +1218,79 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     /** An opaque pop-over above the held key: the selected choice on jade, the other in plain ink. */
     private fun drawHold(canvas: Canvas, strip: HoldChoice) {
         val density = this.density
-        val cell = punctCellPx()
+        val cell = strip.cellPx
         val width = cell * strip.options.size
         val height = holdHeight()
         val left = strip.left
         val top = holdTop(strip)
+        drawPop(canvas, left, top, width, height, cell, strip.index)
+        bubbleText.typeface = typefaceFor(context)
+        bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * 1.1f
+        val baseline = top + height / 2f - (bubbleText.descent() + bubbleText.ascent()) / 2f
+        val ink = bubbleText.color
+        val size = bubbleText.textSize
+        strip.options.forEachIndexed { index, choice ->
+            if (index == strip.index) bubbleText.color = keyColors.onAccent
+            val cx = left + cell * index + cell / 2f
+            if (choice == NEW_LINE) {
+                // The same arrow the key wears when it is a plain Enter.
+                val half = height * 0.24f
+                newLineIcon?.let {
+                    it.setBounds((cx - half).toInt(), (top + height / 2f - half).toInt(), (cx + half).toInt(), (top + height / 2f + half).toInt())
+                    it.setTint(bubbleText.color)
+                    it.draw(canvas)
+                }
+            } else {
+                // A word (Done, Search) is drawn to fit its cell.
+                val room = cell - 10f * density
+                val wide = bubbleText.measureText(choice)
+                if (wide > room) bubbleText.textSize = size * room / wide
+                val line = top + height / 2f - (bubbleText.descent() + bubbleText.ascent()) / 2f
+                canvas.drawText(choice, cx, if (bubbleText.textSize == size) baseline else line, bubbleText)
+                bubbleText.textSize = size
+            }
+            bubbleText.color = ink
+        }
+    }
+
+    private val newLineIcon: Drawable? by lazy { ContextCompat.getDrawable(context, R.drawable.odicto_ic_enter)?.mutate() }
+
+    /**
+     * The one look of every strip a hold opens (a letter's symbol, the marks behind the comma, the new line behind
+     * an action key): an opaque card with a soft shade and a hairline edge, so the keys under it do not show
+     * through, and the brand jade on the cell a release would take.
+     */
+    private fun drawPop(canvas: Canvas, left: Float, top: Float, width: Float, height: Float, cell: Float, chosen: Int) {
+        val density = this.density
         val radius = 12f * density
         canvas.drawRoundRect(left + density, top + density, left + width + density, top + height + density, radius, radius, bubbleShade)
         canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, popFill)
         canvas.drawRoundRect(left + 0.5f * density, top + 0.5f * density, left + width - 0.5f * density,
             top + height - 0.5f * density, radius, radius, popEdge)
-        if (strip.index >= 0) {
-            val selectedLeft = left + cell * strip.index
-            canvas.drawRoundRect(selectedLeft + 3f * density, top + 3f * density, selectedLeft + cell - 3f * density,
-                top + height - 3f * density, radius - 3f * density, radius - 3f * density, popSelected)
-        }
+        if (chosen < 0) return
+        val selectedLeft = left + cell * chosen
+        canvas.drawRoundRect(selectedLeft + 3f * density, top + 3f * density, selectedLeft + cell - 3f * density,
+            top + height - 3f * density, radius - 3f * density, radius - 3f * density, popSelected)
+    }
+
+    private fun drawPunctuation(canvas: Canvas, strip: Punctuation.Strip, chosen: Int) {
+        val density = this.density
+        val cell = strip.cellPx
+        val width = cell * strip.options.size
+        // Nothing sits above the quick row, so its strip lies on the row itself, at the row's own height.
+        // The grid's strip floats above its key.
+        val height = if (quick) this.height - 4f * density else holdHeight()
+        val left = strip.left
+        val anchor = punctual?.anchor ?: return
+        var top = anchor.top - height - 4f * density
+        if (quick) top = 2f * density else if (top < 2f * density) top = 2f * density
+        drawPop(canvas, left, top, width, height, cell, chosen)
         bubbleText.typeface = typefaceFor(context)
         bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * 1.1f
         val baseline = top + height / 2f - (bubbleText.descent() + bubbleText.ascent()) / 2f
         val ink = bubbleText.color
-        strip.options.forEachIndexed { index, choice ->
-            if (index == strip.index) bubbleText.color = keyColors.onAccent
-            canvas.drawText(choice, left + cell * index + cell / 2f, baseline, bubbleText)
-            bubbleText.color = ink
-        }
-    }
-
-    private fun stripLeft(strip: ActivePunct): Float =
-        Punctuation.stripLeft(strip.anchor.left.toFloat(), punctCellPx() * strip.options.size, width.toFloat(), 2f * density)
-
-    private fun drawPunctuation(canvas: Canvas, strip: ActivePunct) {
-        val density = this.density
-        val cell = punctCellPx()
-        val width = cell * strip.options.size
-        // Nothing sits above the quick row, so its strip is a pop-over on the row itself: the row's own
-        // height, fully opaque so the keys beneath do not bleed through, with a hairline edge and the
-        // brand jade on the choice. The grid's strip keeps floating above its key.
-        val height = if (quick) this.height - 4f * density else cell * 1.15f
-        val left = stripLeft(strip)
-        var top = strip.anchor.top - height - 4f * density
-        if (quick) top = 2f * density else if (top < 2f * density) top = 2f * density
-        val radius = (if (quick) 12f else 10f) * density
-        val selectedLeft = left + cell * strip.index
-        if (quick) {
-            canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, popFill)
-            canvas.drawRoundRect(left + 0.5f * density, top + 0.5f * density, left + width - 0.5f * density,
-                top + height - 0.5f * density, radius, radius, popEdge)
-            canvas.drawRoundRect(selectedLeft + 3f * density, top + 3f * density, selectedLeft + cell - 3f * density,
-                top + height - 3f * density, radius - 3f * density, radius - 3f * density, popSelected)
-        } else {
-            canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, stripFill)
-            canvas.drawRoundRect(selectedLeft + 2f, top + 2f, selectedLeft + cell - 2f, top + height - 2f, radius, radius, stripSelected)
-        }
-        bubbleText.typeface = typefaceFor(context)
-        bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * (if (quick) 1.1f else 0.95f)
-        val baseline = top + height / 2f - (bubbleText.descent() + bubbleText.ascent()) / 2f
-        val ink = bubbleText.color
         strip.options.forEachIndexed { index, symbol ->
-            if (quick && index == strip.index) bubbleText.color = stripSelectedInk
+            if (index == chosen) bubbleText.color = keyColors.onAccent
             canvas.drawText(symbol, left + cell * index + cell / 2f, baseline, bubbleText)
             bubbleText.color = ink
         }
@@ -1208,6 +1308,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         clearSpaceHold()
         abandonHold()
         pendingLetter = null
+        pendingEnter = null
         if (activeCell?.spec?.key == Key.SPACE) activeCell?.cap?.setAccent(false)
         abandonPunctuation()
         clearPreview()
@@ -1379,16 +1480,16 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         val anchor: Rect,
         val left: Float,
         var index: Int,
+        val cellPx: Float,
         val accept: (String) -> Unit,
     )
 
-    private class ActivePunct(
-        val options: List<String>,
-        val anchor: Rect,
-        var index: Int,
-        var visible: Boolean,
-        val inserted: String,
-    )
+    /** A touch on comma or period. [strip] is null until the strip opens; [index] is its chosen cell. */
+    private class ActivePunct(val anchor: Rect, val inserted: String, val downX: Float, val downY: Float) {
+        var fingerX = downX
+        var strip: Punctuation.Strip? = null
+        var index = 0
+    }
 
     /** The keys' colours, read once from the day or night palette of the context the keyboard was built with. */
     private class KeyColors(context: Context) {
@@ -1440,6 +1541,12 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private val function = spec.key != Key.CHARACTER && spec.key != Key.SPACE
         private var label: String = spec.label
         private var actionLabel: String? = null
+        /** A hold on this key offers more than one thing: drawn as three small dots in the corner. */
+        var more = false
+            set(value) { if (field != value) { field = value; invalidate() } }
+        var newLineAction = NO_ID
+        /** When the finger left this key, while its pressed colour still settles. 0 when it is at rest. */
+        private var releasedAt = 0L
         private var pressed = false
         private var accent = false
         private var armed = false
@@ -1461,6 +1568,9 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             pressed = down
             isPressed = down
             // A colour change on contact. A scale animation read as lag between the finger and the key.
+            // The way back is different: the cap rises at once and only its colour settles, so a run of
+            // quick taps leaves a short trail instead of a flicker.
+            releasedAt = if (!down && PressSurface.canAnimate(this)) android.os.SystemClock.uptimeMillis() else 0L
             invalidate()
         }
 
@@ -1528,8 +1638,16 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 function -> colors.function
                 else -> colors.normal
             }
+            if (!pressed && releasedAt != 0L) {
+                val t = (android.os.SystemClock.uptimeMillis() - releasedAt) / RELEASE_FADE_MS
+                if (t >= 1f || t < 0f) releasedAt = 0L else {
+                    fill.color = androidx.core.graphics.ColorUtils.blendARGB(colors.pressed, fill.color, t * (2f - t))
+                    postInvalidateOnAnimation()
+                }
+            }
             canvas.drawRoundRect(0f, faceTop, w, faceBottom, radius, radius, fill)
             if (!pressed && isEnabled && android.graphics.Color.alpha(colors.highlight) != 0) drawRim(canvas, density, radius, faceBottom)
+            if (more) drawMore(canvas, density, w, faceTop)
 
             if (spec.key == Key.SPACE) {
                 val tickW = w * 0.14f
@@ -1598,6 +1716,28 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             text.textSize = glyphSp() * density * scale
             val baseline = mid - (text.descent() + text.ascent()) / 2f
             canvas.drawText(label, w / 2f, baseline, text)
+        }
+
+        /**
+         * The mark for "hold for more": three dots in the corner where a letter shows its symbol, so every key
+         * says in the same place that a hold does something. Quiet at rest, full ink while the key is down.
+         */
+        private fun drawMore(canvas: Canvas, density: Float, w: Float, faceTop: Float) {
+            val r = MORE_DOT_DP * density
+            val pitch = MORE_PITCH_DP * density
+            val cy = faceTop + (HINT_INSET_TOP_DP + 3f) * density
+            var cx = w - HINT_INSET_END_DP * density - r
+            val ink = when {
+                !isEnabled -> colors.labelDisabled
+                accent -> colors.onAccent
+                pressed -> colors.label
+                else -> colors.hint
+            }
+            fill.style = Paint.Style.FILL
+            fill.color = ink
+            if (accent && !pressed) fill.alpha = MORE_ON_ACCENT_ALPHA
+            repeat(3) { canvas.drawCircle(cx, cy, r, fill); cx -= pitch }
+            fill.alpha = 255
         }
 
         private var rimShader: android.graphics.Shader? = null
@@ -1676,6 +1816,16 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private const val HINT_SCALE = 0.45f
         private const val HINT_INSET_END_DP = 5.5f
         private const val HINT_INSET_TOP_DP = 3.5f
+        /** The "hold for more" mark: three dots of this radius, this far apart, and this strong on the jade action key. */
+        /** How long a released key takes to settle back to its resting colour. Contact itself is never animated. */
+        private const val RELEASE_FADE_MS = 110f
+        private const val MORE_DOT_DP = 1.1f
+        private const val MORE_PITCH_DP = 3.9f
+        private const val MORE_ON_ACCENT_ALPHA = 170
+        /** The new-line choice of the action key's strip. Never typed: the strip draws the Enter arrow for it. */
+        internal const val NEW_LINE = "\u21B5"
+        /** Wide enough for the action's word beside the arrow. */
+        private const val ENTER_CELL_DP = 54f
         private const val CALM_DIGIT_SCALE = 0.9f
         private val KEY_HEIGHT_DP = mapOf(
             KeySettings.SIZE_SMALL to 46f,
@@ -1689,7 +1839,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             KeySettings.SIZE_LARGE to 19.8f,
         )
         private var cachedBrand: android.graphics.Typeface? = null
-        private val SYSTEM_TYPEFACE: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-medium", 0)
+        private val SYSTEM_TYPEFACE: android.graphics.Typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
 
         /**
          * The typeface every keyboard surface draws with. Instrument Sans, the brand face shared

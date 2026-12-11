@@ -12,7 +12,9 @@ import {
   OPENAI_LIVE_MODELS,
   geminiLiveModelGroups,
   geminiLiveModelLabel,
+  normalizeGeminiLiveModel,
 } from '../../lib/liveTranscription';
+import { missingKeyLine } from '../../lib/providerKeys';
 import type { Appearance, Point } from '../../lib/theme';
 import { PROMPT_MODE_OPTIONS, promptHint } from '../../lib/promptMode';
 import { checkResultLine, updateSettingLine } from '../../lib/updateCard';
@@ -43,6 +45,7 @@ import {
   type useVoiceSettings,
 } from './useVoiceSettings';
 import type { useSettingsDraft } from './useSettingsDraft';
+import { LegacyGroqRow } from './LegacyGroqRow';
 import { PersonalWords } from './PersonalWords';
 import { VocabularyTags } from './VocabularyTags';
 
@@ -230,8 +233,7 @@ export function SettingsPage({
   const [modelSearch, setModelSearch] = useState('');
   const [languageSearch, setLanguageSearch] = useState('');
   const [liveModelSearch, setLiveModelSearch] = useState('');
-  const geminiLiveModel =
-    draft.value('liveModel') || 'gemini-3.5-transcribe-live';
+  const geminiLiveModel = normalizeGeminiLiveModel(draft.value('liveModel'));
   const spokenLanguage = settings?.spokenLanguage ?? '';
   const liveProvider = draft.value('liveProvider') ?? 'gemini';
   const languageGroups: SelectGroup[] = [
@@ -326,6 +328,7 @@ export function SettingsPage({
   const selectedModel = model || DEFAULT_OPENROUTER_MODEL;
   const selectedModelLabel = models.find((item) => item.id === selectedModel);
   const off = !settings;
+  const missingKey = missingKeyLine(settings);
   const modelHint =
     provider === 'openrouter'
       ? loadingModels
@@ -493,22 +496,24 @@ export function SettingsPage({
         <SectionLabel
           id="voice-connections-title"
           title="Connections"
-          info="Your phone connects directly to Groq, Gemini, OpenAI, and OpenRouter. Add a key once, then leave its field empty to keep it saved. No computer or Odicto server is needed."
+          info="Your phone connects directly to Google (Gemini), OpenAI, and OpenRouter. Add a key once, then leave its field empty to keep it saved. No computer or Odicto server is needed."
         />
         <Group>
+          {missingKey && <Footer>{missingKey}</Footer>}
           <KeyRow
-            label="Groq key"
-            name="groqKey"
-            isSet={settings?.groqKeySet ?? false}
+            label="Gemini key"
+            name="geminiKey"
+            isSet={settings?.geminiKeySet ?? false}
             draft={draft}
             placeholderSet="Enter a new key to replace saved key"
-            placeholderUnset="Required for Raw and AI speech"
-            hint="Raw uses Groq Whisper, then one Groq formatting pass for punctuation (the Whisper text is kept if it fails). AI uses Groq for speech, then your selected answer provider."
-            onRemove={() => void removeKey('groqKey')}
+            placeholderUnset="Required for Raw, AI and Gemini Live"
+            hint="Gemini speech (gemini-transcribe-1) powers Raw and the speech step of AI. The same key runs Gemini Live and can provide AI answers and text polish."
+            onRemove={() => void removeKey('geminiKey')}
           />
           <Row
             title="Spoken language"
-            secondary="For Raw and AI speech. Choose your main spoken language, or use Automatic if you switch languages. Saves immediately."
+            secondary="For Raw, AI and Gemini Live speech. Choose your main spoken language, or use Automatic if you switch languages. Saves immediately."
+            hint="Languages Gemini does not list are detected automatically."
             asLabel
             below={({ id, labelId, describedBy }) => (
               <Select
@@ -535,8 +540,8 @@ export function SettingsPage({
           />
           <Row
             title="Vocabulary hints"
-            secondary="Help Raw and AI speech recognize names and specialist terms. Match the language you speak."
-            info="Saved on your phone and sent to Groq with Raw and AI speech, including when Spoken language is Automatic. These are spelling and context hints; exact wording is not guaranteed. They are separate from your AI answer prompt and do not affect Live."
+            secondary="Help Raw, AI and Gemini Live speech recognize names and specialist terms. Match the language you speak."
+            info="Saved on your phone and sent to Gemini with Raw, AI and Gemini Live speech, including when Spoken language is Automatic. These are spelling and context hints; exact wording is not guaranteed. They are separate from your AI answer prompt. OpenAI Live uses them only while Hinglish output is on."
             asLabel
             below={({ id, describedBy }) => (
               <VocabularyTags
@@ -553,8 +558,8 @@ export function SettingsPage({
           />
           <Row
             title="Hinglish output (Romanized Hindi)"
-            secondary="Write Hindi speech in English letters for Groq and Live."
-            info="Guides Groq and Live to write Hindi in natural Latin script (Hinglish) and converts any Devanagari output on your device."
+            secondary="Write Hindi speech in English letters. Spoken English words keep English spelling."
+            info="Asks Gemini for Hindi and English together. Your phone then restores spoken English words to English spelling from a bundled word list and writes the Hindi words in Latin script (Hinglish). This happens on your device, with no extra network request."
             trailing={({ describedBy }) => (
               <Switch
                 label="Hinglish output (Romanized Hindi)"
@@ -564,16 +569,6 @@ export function SettingsPage({
                 onChange={(hinglishOutput) => void update({ hinglishOutput })}
               />
             )}
-          />
-          <KeyRow
-            label="Gemini key"
-            name="geminiKey"
-            isSet={settings?.geminiKeySet ?? false}
-            draft={draft}
-            placeholderSet="Enter a new key to replace saved key"
-            placeholderUnset="Required for Gemini Live and AI"
-            hint="Gemini powers Live transcription and can provide AI answers and text polish."
-            onRemove={() => void removeKey('geminiKey')}
           />
           <KeyRow
             label="OpenAI key"
@@ -595,12 +590,17 @@ export function SettingsPage({
             hint="OpenRouter can provide AI answers and text polish."
             onRemove={() => void removeKey('openrouterKey')}
           />
+          <LegacyGroqRow
+            settings={settings}
+            onRemove={() => void removeKey('groqKey')}
+          />
         </Group>
         <Footer>
-          Your phone connects directly to Groq, Gemini, OpenAI, and OpenRouter,
-          with no Odicto server in between. Keys are stored using Android
-          Keystore and sent only for your selected provider over HTTPS. Audio
-          stays only for the current request.
+          Your phone connects directly to Google (Gemini), OpenAI, and
+          OpenRouter, with no Odicto server in between. Keys are stored using
+          Android Keystore and sent only for your selected provider over HTTPS.
+          Audio stays in memory only, for the current request or the current
+          Live session.
         </Footer>
       </section>
 
@@ -929,7 +929,7 @@ export function SettingsPage({
           ) : (
             <Row
               title="Gemini Live model"
-              secondary="Choose a transcription model. Access and quota depend on your Google project."
+              secondary="Gemini Live uses one transcription model. Access and quota depend on your Google project."
               asLabel
               below={({ id, labelId, describedBy }) => (
                 <Select
@@ -958,7 +958,11 @@ export function SettingsPage({
         <Footer>
           Live streams speech directly to your selected provider and updates
           words as you speak. Save changes to keep your provider and model.
-          Language and vocabulary hints above apply to Raw and AI speech.
+          Language and vocabulary hints above apply to Raw, AI and Gemini Live.
+          If Gemini Live drops, Odicto reconnects and replays the session's
+          audio from memory. If Live cannot finish, or its final words are late,
+          it sends that audio to gemini-transcribe-1 with your Gemini key, and
+          again when Google is busy or slow (at most 5 requests).
         </Footer>
       </section>
 

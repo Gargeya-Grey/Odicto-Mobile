@@ -26,12 +26,30 @@ object HttpClients {
             .apply { if (BuildConfig.DEBUG) eventListenerFactory { PhaseTimings { runCatching { android.util.Log.i("OdictoNet", it) } } } }
             .build()
     }
-    /** Groq transcription, then the Gemini or OpenRouter answer. */
+    /** One whole-recording request to `gemini-transcribe-1`, then the Gemini or OpenRouter answer. */
     val voice: OkHttpClient by lazy {
         shared.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
     }
-    /** Gemini Live only: the socket pings while it is open. */
+    /** OpenAI Live: the socket pings while it is open. */
     val live: OkHttpClient by lazy { voice.newBuilder().pingInterval(20, TimeUnit.SECONDS).build() }
+    /**
+     * Gemini Live: a shorter ping, so a dead link is found in seconds. Losing the socket costs nothing there, because
+     * [GeminiLiveSession] opens a new one and sends the audio again.
+     */
+    val geminiLive: OkHttpClient by lazy { voice.newBuilder().pingInterval(8, TimeUnit.SECONDS).build() }
+    /**
+     * [GeminiTranscriber]'s streamed request: its body is written while the user speaks, so the call has no total
+     * limit. Each write and each read still has one, and the recording itself ends at its own limit.
+     */
+    val transcribeStream: OkHttpClient by lazy {
+        shared.newBuilder().connectTimeout(10, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
+    }
+    /**
+     * [GeminiTranscriber]'s repeat requests. No client-wide total: the transcriber gives each call the time that its
+     * recording needs on a slow link, out of one budget. A write that stalls still ends after 15 seconds.
+     */
+    val transcribe: OkHttpClient by lazy { voice.newBuilder().writeTimeout(15, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build() }
     /**
      * [ConnectionPrewarmer] only: an empty HEAD that opens DNS, TCP and TLS in the shared pool while the user speaks.
      * Short timeouts, so a slow network gives up on the warm-up instead of holding a dispatcher slot.
@@ -39,10 +57,6 @@ object HttpClients {
     val prewarm: OkHttpClient by lazy {
         voice.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS)
             .writeTimeout(2, TimeUnit.SECONDS).callTimeout(2, TimeUnit.SECONDS).build()
-    }
-    /** Raw mode's Groq formatting pass: a hard 5.5-second cap so it can never stall a dictation. */
-    val groqFormat: OkHttpClient by lazy {
-        voice.newBuilder().callTimeout(DirectVoiceTransport.FORMAT_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     }
 }
 

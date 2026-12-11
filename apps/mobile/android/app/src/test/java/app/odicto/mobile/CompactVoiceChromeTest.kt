@@ -25,7 +25,7 @@ class CompactVoiceChromeTest {
         for (compact in listOf(false, true)) {
             view.setKeyboardCompact(compact)
             val descriptions = visible(view).map { it.contentDescription }
-            assertTrue(descriptions.containsAll(listOf("Raw transcription with Groq", "AI answer", "Live transcription")))
+            assertTrue(descriptions.containsAll(listOf("Raw transcription", "AI answer", "Live transcription")))
         }
     }
 
@@ -96,7 +96,7 @@ class CompactVoiceChromeTest {
                 view.measure(View.MeasureSpec.makeMeasureSpec(view.requiredWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(view.requiredHeight, View.MeasureSpec.EXACTLY))
                 view.layout(0, 0, view.measuredWidth, view.measuredHeight)
             }
-            fun positions() = visible(view).filter { it.contentDescription in listOf("Raw transcription with Groq", "AI answer", "Live transcription") }.map { listOf(it.left, it.top, it.right, it.bottom) }
+            fun positions() = visible(view).filter { it.contentDescription in listOf("Raw transcription", "AI answer", "Live transcription") }.map { listOf(it.left, it.top, it.right, it.bottom) }
             measure()
             val baseline = positions()
             val width = view.requiredWidth

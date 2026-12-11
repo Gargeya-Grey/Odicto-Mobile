@@ -94,7 +94,7 @@ class OverlayPresentationRenderingTest {
             assertEquals(view.dp(72), view.layoutParams.width)
             assertEquals(result, app.odicto.mobile.dictation.VoiceSession.state.value)
             reopen(view)
-            assertTrue(buttons(view).map { it.contentDescription }.containsAll(listOf("Raw transcription with Groq", "AI answer", "Live transcription")))
+            assertTrue(buttons(view).map { it.contentDescription }.containsAll(listOf("Raw transcription", "AI answer", "Live transcription")))
             buttons(view).single { it.contentDescription == "Copy available text" }.performClick()
             assertEquals(if (mode == "live") "Retained live tail" else "Retained $mode", clipboard.primaryClip!!.getItemAt(0).text.toString())
             assertEquals(result, app.odicto.mobile.dictation.VoiceSession.state.value)

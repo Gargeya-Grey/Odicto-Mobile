@@ -18,6 +18,7 @@ export type VoiceSettings = {
   polishModel: string;
   polishSystemPrompt: string;
   polishSystemPromptMode: 'append' | 'replace';
+  /** A Groq key saved by an older version. Odicto no longer uses it; the user can remove it. */
   groqKeySet: boolean;
   haptics: boolean;
   /** 0 off, 1 light, 2 medium, 3 strong. Replaces the old boolean for the user. */
@@ -26,7 +27,7 @@ export type VoiceSettings = {
   autocorrectEnabled: boolean;
   /** On-device glide (swipe) typing. Older native builds omit it; treat missing as on. */
   glideTypingEnabled: boolean;
-  /** Romanized Hindi for Groq and Live. Older native builds omit it; treat missing as off. */
+  /** Romanized Hindi for Raw, AI and Live. Older native builds omit it; treat missing as off. */
   hinglishOutput: boolean;
   keySize: 'small' | 'medium' | 'large';
   keyFont: 'system' | 'instrument';

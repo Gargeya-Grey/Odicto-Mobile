@@ -40,6 +40,19 @@ internal object ImeActions {
         }
     }
 
+    /**
+     * Whether a hold on the action key may type a new line. Only where the key shows an action and the field holds
+     * more than one line of text: a one-line field (a name, a search box) keeps a new line as a hidden character.
+     * `TYPE_TEXT_FLAG_IME_MULTI_LINE` does not count: it says the field is one line and asks a fullscreen keyboard
+     * for more, and Odicto never shows a fullscreen editor.
+     */
+    fun offersNewLine(info: EditorInfo?, kind: Kind): Boolean {
+        if (info == null || kind == Kind.NEWLINE) return false
+        val type = info.inputType
+        return type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+            type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+    }
+
     /** A short custom action label from the field, when it will fit on the key. */
     fun displayLabel(info: EditorInfo?, kind: Kind): String? {
         if (kind == Kind.NEWLINE) return null

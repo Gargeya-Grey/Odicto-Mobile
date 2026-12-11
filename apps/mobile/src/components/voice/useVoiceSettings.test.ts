@@ -7,7 +7,7 @@ const base = {
   mode: 'raw',
   provider: 'gemini',
   model: '',
-  liveModel: 'gemini-3.5-transcribe-live',
+  liveModel: 'gemini-transcribe-live-1',
   liveProvider: 'gemini',
   openaiLiveModel: 'gpt-live-transcribe',
   openaiKeySet: false,
@@ -39,6 +39,29 @@ describe('normalize', () => {
     expect(value.glideTypingEnabled).toBe(true);
     expect(value.hinglishOutput).toBe(false);
     expect(value).not.toHaveProperty('groqSmartPunctuation');
+  });
+
+  it('reads the retired Gemini Live id as gemini-transcribe-live-1', () => {
+    expect(
+      normalize({
+        ...base,
+        liveModel: 'gemini-3.5-transcribe-live',
+      } as unknown as VoiceSettings).liveModel,
+    ).toBe('gemini-transcribe-live-1');
+    expect(
+      normalize({ ...base, liveModel: '' } as unknown as VoiceSettings)
+        .liveModel,
+    ).toBe('gemini-transcribe-live-1');
+    expect(normalize(base as unknown as VoiceSettings).liveModel).toBe(
+      'gemini-transcribe-live-1',
+    );
+  });
+
+  it('keeps reporting a saved Groq key so Settings can offer its removal', () => {
+    expect(
+      normalize({ ...base, groqKeySet: true } as unknown as VoiceSettings)
+        .groqKeySet,
+    ).toBe(true);
   });
 
   it('keeps the values the phone reports', () => {

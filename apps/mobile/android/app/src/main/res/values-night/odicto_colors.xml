@@ -34,9 +34,6 @@
     <color name="odicto_popup_edge">#FF31443C</color>
     <color name="odicto_bubble_fill">#F2243530</color>
     <color name="odicto_bubble_shade">#40000000</color>
-    <color name="odicto_strip_fill">#F01D2824</color>
-    <color name="odicto_strip_selected">#F02C3E37</color>
-    <color name="odicto_strip_selected_ink">#FFECEFEA</color>
     <color name="odicto_space_tick">#FF5E6F68</color>
     <color name="odicto_space_cue">#FF4A5953</color>
     <color name="odicto_press_fill">#1AECEFEA</color>
@@ -55,9 +52,7 @@
     <!-- Keyboard chrome: the Raw | AI | Live channel, the deck's top hairline, the utility dock and the status pill. -->
     <color name="odicto_toolbar_track">#FF151E1B</color>
     <color name="odicto_deck_border">#FF22302B</color>
-    <color name="odicto_dock_surface">#FF151E1B</color>
-    <color name="odicto_dock_stroke">#FF26342F</color>
-    <color name="odicto_dock_divider">#FF26342F</color>
+    <color name="odicto_rail_icon">#FFA7B4AD</color>
     <color name="odicto_dock_active_fill">#FF1B362C</color>
     <color name="odicto_status_pill_fill">#FF15251F</color>
     <color name="odicto_status_pill_stroke">#FF244538</color>

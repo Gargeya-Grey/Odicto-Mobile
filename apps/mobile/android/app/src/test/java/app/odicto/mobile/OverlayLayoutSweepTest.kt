@@ -38,7 +38,7 @@ class OverlayLayoutSweepTest {
         RECORDING("recording", VoiceUi(phase = "recording", mode = "raw"), false),
         LOCKED("locked", VoiceUi(phase = "recording", mode = "raw", locked = true), false),
         PROCESSING("processing", VoiceUi(phase = "processing", mode = "ai"), false),
-        ERROR("error", VoiceUi(phase = "error", message = "Add your Groq key in Voice settings."), false),
+        ERROR("error", VoiceUi(phase = "error", message = "Add your Gemini key in Voice settings."), false),
         DONE("done", VoiceUi(phase = "done", resultId = "r2", finalText = "Done text", inserted = true, message = "Inserted"), false),
         COMPACT_RECORDING("compact recording", VoiceUi(phase = "recording", mode = "raw"), false, preview = false),
         COMPACT_DONE("compact done", VoiceUi(phase = "done", resultId = "r3", finalText = "Done text", inserted = true, message = "Inserted"), false, preview = false),

@@ -21,7 +21,7 @@ concurrency:
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
-    # The lockfile pins a Windows-only devDependency, so npm ci needs a Windows runner.
+    # The steps below are PowerShell and call gradlew.bat.
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -70,8 +70,6 @@ jobs:
         run: |
           $commands = @(
             'npm ci --include=dev --include=optional',
-            'npm run build --workspace @odicto/contracts',
-            'npm run build --workspace @odicto/domain',
             'npm run build --workspace @odicto/mobile',
             'npm run android:sync'
           )
@@ -80,7 +78,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$command failed" }
           }
 
-      - name: Test and build the signed APK
+      # lintDebug stops the release on a lint error. Its NewApi check guards Android 6 (minSdkVersion 23).
+      - name: Test, lint and build the signed APK
         working-directory: apps/mobile/android
         env:
           KEYSTORE_BASE64: ${{ secrets.ODICTO_KEYSTORE_BASE64 }}
@@ -91,7 +90,7 @@ jobs:
           $env:ODICTO_KEYSTORE_FILE = Join-Path $env:RUNNER_TEMP 'odicto-release.p12'
           [IO.File]::WriteAllBytes($env:ODICTO_KEYSTORE_FILE, [Convert]::FromBase64String($env:KEYSTORE_BASE64))
           try {
-            ./gradlew.bat :app:testDebugUnitTest :app:assembleRelease --no-daemon
+            ./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon
             if ($LASTEXITCODE -ne 0) { throw 'Gradle failed' }
           } finally {
             Remove-Item $env:ODICTO_KEYSTORE_FILE -Force -ErrorAction SilentlyContinue

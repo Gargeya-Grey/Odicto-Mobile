@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import androidx.annotation.RequiresApi
 import app.odicto.mobile.R
 import app.odicto.mobile.storage.VoicePreferences
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +17,10 @@ import kotlinx.coroutines.launch
 /**
  * One tap in the shade to get Odicto out of the way. Banks and other protected apps refuse to run
  * while an overlay is drawn, so pausing stops the floating control; resuming brings it back.
+ *
+ * Quick-settings tiles exist from Android 7. On Android 6 the manifest keeps this service off (`odicto_has_tiles`).
  */
+@RequiresApi(24)
 class PauseTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 

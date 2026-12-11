@@ -31,7 +31,7 @@ Verified against first-party platform documentation on 2026-09-01.
 
 - Capacitor remains suitable for onboarding, settings, account, history, subscriptions, and shared UI.
 - The always-on execution path must be native: Kotlin `InputMethodService` plus native recording/foreground-service code on Android; Swift keyboard/app-extension code on iOS.
-- Current Android voice and explicit Polish use native direct-provider transport with device-encrypted BYOK; they do not use the retained web/backend API. Backend billing/account architecture remains separate; see [Architecture](../architecture.md).
+- Current Android voice and explicit Polish use native direct-provider transport with device-encrypted BYOK; Odicto has no backend, and accounts and billing are not built; see [Architecture](../architecture.md).
 - BYOK is an advanced mode. Keys must be stored using platform-backed encrypted storage, never plain Capacitor Preferences.
 - Product documentation must promise "system-wide" only within platform limits and must list protected/unsupported fields explicitly.
 

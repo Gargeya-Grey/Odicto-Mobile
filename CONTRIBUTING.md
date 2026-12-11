@@ -30,7 +30,7 @@ By contributing, you agree that your contribution is licensed under the [Apache 
 
 1. One time only: run `tools/release/create-signing-key.ps1`. It creates the release key outside the repository and stores it as GitHub Actions secrets. Back up the folder it prints. Every release must use the same key, or installed copies cannot update.
 2. Increase `versionCode` and `versionName` (MAJOR.MINOR.PATCH) in `apps/mobile/android/app/build.gradle` and merge to `main`.
-3. Run **Actions → Release APK → Run workflow** on `main`. It tests, builds and signs the APK, then creates a draft GitHub Release tagged `v<versionName>` with the APK and its SHA-256 file. Install notes come from `tools/release/release-notes.md`.
+3. Run **Actions → Release APK → Run workflow** on `main`. It tests, lints, builds and signs the APK, then creates a draft GitHub Release tagged `v<versionName>` with the APK and its SHA-256 file. Install notes come from `tools/release/release-notes.md`.
 4. Run the physical-device checklist in `docs/android-development.md` on that exact signed APK. After the checks pass and the owner approves, publish the draft release.
 
 Release facts that no config file shows:
@@ -39,5 +39,5 @@ Release facts that no config file shows:
 - Debug uses `app.odicto.mobile.debug` and the launcher name **Odicto Debug**, so it can be installed alongside the release app (`app.odicto.mobile`) without removing release keys, settings or history. Debug has its own settings and Keystore; enable its keyboard and configure its provider keys separately. Do not uninstall a release app to install debug. Older debug builds used the release package name; Android still refuses a signature mismatch, and uninstalling deletes local data, so get the owner's approval before any uninstall.
 - The owner runs the key script, merges pull requests, and approves each release. These are owner-only: they write secrets or publish to everyone.
 - Installed apps learn about a release by reading GitHub's release list for the highest tag of the exact form `vMAJOR.MINOR.PATCH` (see `docs/android-development.md`, "Update check"). Keep the workflow tagging `v<versionName>` with a plain three-part version; anything else is invisible to the update card, and a draft release is never offered. Releases marked Pre-release are offered on purpose.
-- The workflow uses a Windows runner because `package-lock.json` pins a Windows-only devDependency, so `npm ci` fails on Linux.
+- The workflow uses a Windows runner: its steps are PowerShell and call `gradlew.bat`. It runs `:app:lintDebug`, so a lint error stops the release.
 - Run the physical-device checklist in `docs/android-development.md` on the release APK before sharing a release.
