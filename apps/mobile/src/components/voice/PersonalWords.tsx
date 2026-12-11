@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import {
   callPersonalWords,
   checkPersonalWord,
@@ -224,8 +231,14 @@ export function PersonalWordsView({
 /**
  * The keyboard's personal dictionary. Reads it when Settings opens; every
  * change goes straight to the device and comes back as the new list.
+ *
+ * Settings owns this state, not the Keyboard topic: a typed word, a request
+ * under way and its error outlive a visit to the list of topics.
  */
-export function PersonalWords({ disabled }: { disabled: boolean }) {
+export function usePersonalWords(): Omit<
+  ComponentProps<typeof PersonalWordsView>,
+  'disabled'
+> {
   const [status, setStatus] = useState<PersonalWordsStatus>('loading');
   const [words, setWords] = useState<string[]>([]);
   const [input, setInput] = useState('');
@@ -312,25 +325,22 @@ export function PersonalWords({ disabled }: { disabled: boolean }) {
     }
   };
 
-  return (
-    <PersonalWordsView
-      status={status}
-      words={words}
-      input={input}
-      error={error}
-      confirming={confirming}
-      busy={busy}
-      disabled={disabled}
-      onInput={(text) => {
-        setInput(text);
-        if (error) setError('');
-      }}
-      onAdd={() => void add()}
-      onRemove={(word) => void remove(word)}
-      onAskClear={() => setConfirming(true)}
-      onCancelClear={() => setConfirming(false)}
-      onClear={() => void clear()}
-      onRetry={() => void load()}
-    />
-  );
+  return {
+    status,
+    words,
+    input,
+    error,
+    confirming,
+    busy,
+    onInput: (text) => {
+      setInput(text);
+      if (error) setError('');
+    },
+    onAdd: () => void add(),
+    onRemove: (word) => void remove(word),
+    onAskClear: () => setConfirming(true),
+    onCancelClear: () => setConfirming(false),
+    onClear: () => void clear(),
+    onRetry: () => void load(),
+  };
 }

@@ -7,7 +7,7 @@ Odicto is an Android voice input app with a native keyboard microphone, an optio
 - **Speech engine:** you choose who writes your words in Raw and AI: Gemini (the default) or Groq (`whisper-large-v3`, with one Groq request that formats Raw text). Each uses its own key.
 - **Live:** Gemini Live (`gemini-transcribe-live-1`) streams words into the original editor without pasting a second copy at completion. If the connection drops, Odicto reconnects and replays the audio it kept in memory, and if Live cannot finish or its final words are late, it transcribes that audio with `gemini-transcribe-1`.
 
-Odicto follows your phone's light or dark setting. The **Light / Dark** button in the header switches the app, the keyboard and the floating microphone together; **Settings → Appearance → System** goes back to following the phone.
+Odicto follows your phone's light or dark setting. The **Light / Dark** button in the header switches the app, the keyboard and the floating microphone together; **Settings → Theme and updates → System** goes back to following the phone.
 
 Settings includes touch feedback, an optional text preview, provider configuration, and local history. The floating control hides while the Odicto keyboard is visible. Settings and native controls support portrait and landscape layouts.
 
@@ -16,9 +16,9 @@ Settings includes touch feedback, an optional text preview, provider configurati
 1. On your Android phone (Android 6.0 or newer), open the [latest release](https://github.com/Gargeya-Grey/Odicto-Mobile/releases) and download the `Odicto-v*.apk` file.
 2. Open the file and allow the install when Android asks.
 3. Open Odicto, enable the Odicto keyboard, and grant the microphone permission.
-4. Add your own [Gemini API key](https://aistudio.google.com/apikey) in **Settings → Connections**. Raw, AI speech and Gemini Live all use it. To use Groq for Raw and AI speech, add a [Groq API key](https://console.groq.com/keys) and choose **Groq** under **Speech engine**.
+4. Add your own [Gemini API key](https://aistudio.google.com/apikey) in **Settings → API keys**. Raw, AI speech and Gemini Live all use it. To use Groq for Raw and AI speech, add a [Groq API key](https://console.groq.com/keys) there and choose **Groq** in **Settings → Speech**.
 
-**Staying up to date.** When you open Odicto it checks, at most once an hour, whether a newer release exists and shows an **Odicto X is available** card on Home. Tap **Download**, open the file when it finishes, and Android updates Odicto in place; your keys and history stay. This is the only request Odicto makes on its own, and it sends nothing about you. Turn it off in **Settings → Updates**.
+**Staying up to date.** When you open Odicto it checks, at most once an hour, whether a newer release exists and shows an **Odicto X is available** card on Home. Tap **Download**, open the file when it finishes, and Android updates Odicto in place; your keys and history stay. This is the only request Odicto makes on its own, and it sends nothing about you. Turn it off in **Settings → Theme and updates**.
 
 Already have a build you installed from Android Studio or USB? Android will refuse this APK because the signing key differs. Uninstalling the old build first deletes its saved keys, settings and history, so note your keys before you do it.
 
@@ -46,7 +46,7 @@ npm run android:sync
 npm run android:open
 ```
 
-From `apps/mobile/android`, run `gradlew.bat testDebugUnitTest assembleDebug` on Windows, or `./gradlew testDebugUnitTest assembleDebug` elsewhere, with JDK 21 and SDK 35 configured. Install `app/build/outputs/apk/debug/app-debug.apk` on the phone, enter provider keys in Settings → Connections, and complete Android setup to enable the keyboard and permissions. USB is only needed for installation and debugging.
+From `apps/mobile/android`, run `gradlew.bat testDebugUnitTest assembleDebug` on Windows, or `./gradlew testDebugUnitTest assembleDebug` elsewhere, with JDK 21 and SDK 35 configured. Install `app/build/outputs/apk/debug/app-debug.apk` on the phone, enter provider keys in Settings → API keys, and complete Android setup to enable the keyboard and permissions. USB is only needed for installation and debugging.
 
 Keep the root `package-lock.json` as the single npm lockfile. Local environment files, signing keys, generated builds, and diagnostic screenshots are excluded from Git. Device testing details and known validation limits are recorded in [Android development](docs/android-development.md) and [S24 Ultra checks](docs/s24-ultra-testing.md).
 

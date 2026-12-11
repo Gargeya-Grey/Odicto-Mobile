@@ -72,6 +72,19 @@ export function createMenuHistory(history: HistoryLike) {
       };
     },
     /**
+     * Close the open menu without a traversal. Returns true when one was open:
+     * its entry is still on the stack, and the caller pops it together with
+     * its own entry (`history.go(-2)`), so the page sees one pop.
+     */
+    dismiss(): boolean {
+      if (!active) return false;
+      const entry = active;
+      active = null;
+      entry.done = true;
+      entry.onBack();
+      return true;
+    },
+    /**
      * Call for every popstate. Returns true when the pop belonged to a menu
      * (ours, or the user's back press on an open menu); the page must ignore it.
      */

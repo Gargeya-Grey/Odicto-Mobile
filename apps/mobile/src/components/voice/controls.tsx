@@ -107,7 +107,7 @@ export function Chip({ children }: { children: ReactNode }) {
 }
 
 /** The "i" button that shows or hides a quiet explanation. 24 px glyph, 48 px touch target. */
-function InfoButton({
+export function InfoButton({
   open,
   onToggle,
   controls,
