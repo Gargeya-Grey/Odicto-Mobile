@@ -6,7 +6,7 @@
 - Hold a key to type the symbol in its corner. Hold the comma for a full stop; you get another mark only when you slide to it. The strip closes when you lift your thumb.
 - Hold the Done, Send or Search key in a field with more than one line to start a new line. Small dots on the key show when this is available.
 - The bottom row of the keyboard has a new, calmer design.
-- The download is smaller: code for a browser demo and a server that the app never used is gone.
+- Code for a browser demo and a server that the app never used is gone. The download is about 0.4 MB larger, because the word lists for Hinglish output are now inside the app.
 - Existing release keys, settings, and history are preserved by an in-place update. Debug remains a separate app.
 
 ## Install
