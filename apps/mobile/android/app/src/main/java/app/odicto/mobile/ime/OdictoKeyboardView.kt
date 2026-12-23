@@ -11,6 +11,7 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import app.odicto.mobile.BuildConfig
 import app.odicto.mobile.R
@@ -19,6 +20,8 @@ import app.odicto.mobile.storage.VoicePreferences
 import kotlin.math.abs
 import kotlin.math.min
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
 /**
  * The Odicto key grid, built in code rather than from a platform `Keyboard` XML resource.
@@ -621,12 +624,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 val cap = line.getChildAt(keyIndex) as? KeyCap ?: continue
                 val shifted = upperCase() && activePage == Page.LETTERS
                 cap.applyShift(shifted)
-                if (cap.spec.key == Key.SHIFT) cap.setArmed(shifted && !capsLocked)
-                cap.setAccent(when (cap.spec.key) {
-                    Key.SHIFT -> capsLocked
-                    Key.ENTER -> emphasizeEnter()
-                    else -> false
-                })
+                if (cap.spec.key == Key.SHIFT) cap.setShift(next = shifted && !capsLocked, locked = capsLocked)
+                else cap.setAccent(cap.spec.key == Key.ENTER && emphasizeEnter())
             }
         }
     }
@@ -1577,6 +1576,18 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             isFocusable = true
             contentDescription = spec.label
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            describeShift()
+        }
+
+        /** A screen reader may then type when the finger lifts, as it does on other keyboards. */
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            AccessibilityNodeInfoCompat.wrap(info).isTextEntryKey = true
+        }
+
+        /** What a screen reader says after the name of the Shift key. */
+        private fun describeShift() {
+            if (spec.key == Key.SHIFT) ViewCompat.setStateDescription(this, if (accent) "Caps lock" else if (armed) "On" else "Off")
         }
 
         /**
@@ -1610,10 +1621,12 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             invalidate()
         }
 
-        /** Shift is on for the next letter only, by a tap or by the keyboard at a sentence start. */
-        fun setArmed(on: Boolean) {
-            if (armed == on) return
-            armed = on
+        /** Shift is on for the [next] letter only (by a tap, or by the keyboard at a sentence start), or [locked]. */
+        fun setShift(next: Boolean, locked: Boolean) {
+            if (armed == next && accent == locked) return
+            armed = next
+            accent = locked
+            describeShift()
             invalidate()
         }
 

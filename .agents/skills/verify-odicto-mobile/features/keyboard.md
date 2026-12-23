@@ -20,6 +20,8 @@ The Odicto keyboard starts in its voice-first layout, can expand for typing, and
 - `keyboard-reposition` lets the first Backspace count after a tap into a word that was just typed.
 - `keyboard-backspace` takes a whole emoji per press (a family, a flag, a skin tone, a keycap) and one sign of a written letter; a hold also empties a password or a private (incognito) field.
 - `keyboard-terminal` sends Backspace and Enter as keys to a terminal or a remote screen.
+- `keyboard-message` explains a refusal over the keys or over the open panel; with the keys folded away the header's status line says it.
+- `keyboard-screen-reader` says "Off", "On" or "Caps lock" after Shift, and marks every key as a key, so TalkBack can type when the finger lifts.
 - `keyboard-protected` refuses voice, emoji, and clipboard in protected fields while allowing ordinary typing where supported.
 - `keyboard-numpad` opens numeric and phone fields directly to large keys. Integers show digits; signed and decimal fields add their requested symbols; phone fields add +, * and #. Backspace and the editor action remain available. The collapse toggle is disabled while the keypad is required.
 
@@ -46,6 +48,7 @@ Preconditions: the dedicated target is unlocked and the debug keyboard is select
 - Check `keyboard-shift-hold` in an empty note: rest one thumb on Shift and type `nasa` with the other (`NASA`), lift Shift and type on in small letters. Repeat with a double tap and hold: the lock stays.
 - Check `keyboard-picked-word` with Autocorrect on: type `becuase`, tap `because` on the strip, then a comma (`because,`). Repeat with Space (one space only) and with two Spaces (`because. `). Then pick a word, tap elsewhere in the text and press Space: a space is typed there.
 - Check `keyboard-terminal` in a terminal app: type `ls`, Backspace, Enter, and hold Backspace on a longer line.
+- Check `keyboard-screen-reader` with TalkBack on: touch Shift and double-tap it twice (`On`, `Caps lock`), then choose lift to type in TalkBack's settings and type a word by touching and lifting.
 - Check `keyboard-emoji`: open the emoji, tap three, tap the rail's Backspace once and then hold it. The text empties, the panel stays open, and the button goes away with the panel. With one pinned emoji, it sits at the left edge, above the first recent one.
 - Check `keyboard-rail`: tap low on the space bar several times and confirm no panel opens; open emoji and clipboard from the left corner, also with the thumb on the screen edge; switch keyboards only on a dedicated device.
 

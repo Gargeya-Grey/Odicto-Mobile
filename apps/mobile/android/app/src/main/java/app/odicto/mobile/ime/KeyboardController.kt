@@ -53,6 +53,8 @@ class KeyboardController(
     /** The running icon tint fade of each dock segment, so a quick reopen replaces it instead of fighting it. */
     private val dockTints = mutableMapOf<Int, android.animation.ValueAnimator>()
     private val noticeBanner: TextView = root.findViewById(R.id.ime_notice)
+    /** Hidden while the keys are folded away; the notice banner is in it. */
+    private val typingArea: View = root.findViewById(R.id.ime_typing_area)
     private val handler = Handler(Looper.getMainLooper())
     private val clipboard = ClipboardPanel(context)
     private var editGeneration = 0L
@@ -1908,12 +1910,17 @@ class KeyboardController(
     /**
      * Explains a refusal inside the keyboard, over the key grid and next to the control that was
      * tapped. One explanation per gesture: repeated taps within the cooldown get one clear reason,
-     * not a loop.
+     * not a loop. With the keys folded away there is no key grid to show it over, so the header's status
+     * line says it, unless that line is following a dictation.
      */
     private fun notice(message: String) {
         val now = System.currentTimeMillis()
         if (now - lastNotice < 1500) return
         lastNotice = now
+        if (typingArea.visibility != View.VISIBLE && !VoiceSession.state.value.busy) {
+            service.showKeyboardNotice(message)
+            return
+        }
         noticeBanner.text = message
         noticeBanner.visibility = View.VISIBLE
         PressSurface.toastIn(noticeBanner)
