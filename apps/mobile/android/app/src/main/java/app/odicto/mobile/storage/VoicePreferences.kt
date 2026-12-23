@@ -4,7 +4,6 @@ import app.odicto.mobile.dictation.PromptMode
 import android.content.Context
 import androidx.datastore.preferences.core.*
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -111,8 +110,10 @@ object VoicePreferences {
     private var started = false
     /** One write after the other. */
     private val writes = Mutex()
-    /** Changes that show already and are not in the file yet. */
-    private val waiting = AtomicInteger()
+    /** Changes that show already and are not in the file yet. Read and changed only while holding [shown]. */
+    private var waiting = 0
+    /** What shows and [waiting] change together: a tap between "nothing waits" and "show the file" would be hidden again. */
+    private val shown = Any()
     /** Test seam for a stream that fails before it can emit. */
     internal var stream: (Context) -> Flow<Preferences> = { it.dataStore.data }
 
@@ -139,7 +140,7 @@ object VoicePreferences {
         started = true
         val app = context.applicationContext
         // An unreadable store must still release ready; otherwise the overlay waits on it forever.
-        scope.launch { observe(stream(app), mutable, loaded) { waiting.get() > 0 } }
+        scope.launch { observe(stream(app), mutable, loaded) { waiting > 0 } }
     }
 
     /**
@@ -153,7 +154,8 @@ object VoicePreferences {
             .map { it to true }
             .catch { emit(emptyPreferences() to false) }
             .collect { (preferences, storeReadable) ->
-                if (!isReady.value || !held()) snapshot.value = read(preferences, storeReadable)
+                val stored = read(preferences, storeReadable)
+                synchronized(shown) { if (!isReady.value || !held()) snapshot.value = stored }
                 isReady.value = true
             }
     }
@@ -241,19 +243,21 @@ object VoicePreferences {
      */
     suspend fun change(context: Context, transform: (VoiceSettings) -> VoiceSettings) = writes.withLock {
         val stored = store(context, transform)
-        if (waiting.get() == 0) publishSaved(mutable, stored)
+        synchronized(shown) { if (waiting == 0) publishSaved(mutable, stored) }
     }
 
     /** As [change], for a tap: it shows at once and is stored behind it, in the order the changes were made. */
     fun update(context: Context, transform: (VoiceSettings) -> VoiceSettings) {
-        waiting.incrementAndGet()
-        mutable.update { normalized(transform(it)) }
+        synchronized(shown) {
+            waiting++
+            mutable.update { normalized(transform(it)) }
+        }
         // Undispatched: this one stands in the queue before the next one can be made.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             writes.withLock {
                 // A full or failing disk must not end the keyboard. The change then lasts until the app is started again.
                 val stored = try { store(context, transform) } catch (_: IOException) { null }
-                if (waiting.decrementAndGet() == 0 && stored != null) publishSaved(mutable, stored)
+                synchronized(shown) { if (--waiting == 0 && stored != null) publishSaved(mutable, stored) }
             }
         }
     }

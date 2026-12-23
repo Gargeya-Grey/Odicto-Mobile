@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,9 +82,12 @@ class VoicePreferencesTest {
 
     private fun stored() = runBlocking { context.dataStore.data.first() }
 
-    /** Waits until the file holds [value]. */
+    /**
+     * Checks what the file holds once every change made so far is written: an empty change stands in the same queue behind
+     * them. Reading while one of them is still replacing the file is refused on Windows, though not on Android or Linux.
+     */
     private fun awaitStored(key: Preferences.Key<String>, value: String) = runBlocking {
-        withTimeoutOrNull(5_000) { context.dataStore.data.first { it[key] == value } }
+        withTimeout(5_000) { VoicePreferences.change(context) { it } }
         assertEquals(value, stored()[key])
     }
 
