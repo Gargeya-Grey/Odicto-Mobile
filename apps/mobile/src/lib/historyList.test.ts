@@ -105,6 +105,18 @@ describe('history list', () => {
     expect(h.ids()).toEqual(['b']);
   });
 
+  // The phone hands over the newest 200, so an older one moves up.
+  it('reads again after a delete, so an older dictation takes the free place', async () => {
+    const h = await loaded();
+    const deleted = h.history.remove('a');
+    h.calls[1].resolve();
+    await expect(deleted).resolves.toBe(true);
+    expect(h.calls[2]).toMatchObject({ name: 'history' });
+    h.calls[2].resolve([item('b', 1), item('older', 0)]);
+    await settle();
+    expect(h.ids()).toEqual(['b', 'older']);
+  });
+
   it('puts the row back in its place when the delete fails', async () => {
     const h = await loaded();
     const deleted = h.history.remove('a');

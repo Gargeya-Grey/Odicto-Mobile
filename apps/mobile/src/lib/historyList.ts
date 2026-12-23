@@ -71,22 +71,29 @@ export function createHistoryList(
     return true;
   }
 
+  /** Read what the phone holds now; an older read is out of date. */
+  const reload = (done: boolean) => {
+    if (done) void load();
+    return done;
+  };
+
   return {
     load,
     /** Ignore any read still under way. */
     cancel() {
       newest += 1;
     },
-    remove: (id: string) => drop([id], () => native.deleteHistory({ id })),
+    /** The phone gives the newest ones only, so an older one can move up. */
+    remove: async (id: string) =>
+      reload(await drop([id], () => native.deleteHistory({ id }))),
     async clear() {
       const shown = (rows ?? []).filter((row) => !hidden.has(row.id));
-      const done = await drop(
-        shown.map((row) => row.id),
-        () => native.clearHistory(),
+      return reload(
+        await drop(
+          shown.map((row) => row.id),
+          () => native.clearHistory(),
+        ),
       );
-      // Read what the phone holds now; an older read is out of date.
-      if (done) void load();
-      return done;
     },
   };
 }

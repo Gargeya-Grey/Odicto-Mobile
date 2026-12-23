@@ -13,7 +13,11 @@ import { Check, Copy, Trash2 } from './icons';
 
 const COPIED_MS = 1200;
 
-/** Only what did not reach the field gets a badge. */
+/**
+ * Only what did not go in gets a badge. No badge is no claim: the line beside
+ * the microphone says at once when the app never showed the words, and older
+ * versions could not tell for any dictation.
+ */
 const BADGE: Record<string, string> = {
   incomplete: 'Incomplete',
   rejected_stale: 'Not inserted',
