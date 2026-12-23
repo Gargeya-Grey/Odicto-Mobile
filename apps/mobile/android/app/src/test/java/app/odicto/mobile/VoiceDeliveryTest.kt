@@ -49,7 +49,7 @@ class VoiceDeliveryTest {
         val id = complete()
         assertEquals(1, commits)
         assertFalse(VoiceSession.state.value.inserted)
-        assertEquals("Typed · Copy it if it is missing", VoiceSession.state.value.message)
+        assertEquals("Check the field · Tap Copy if the text is missing", VoiceSession.state.value.message)
         assertFalse(VoiceSession.state.value.message.contains("Saved"))
         assertEquals("Completed words", VoiceSession.state.value.expireResult(id).finalText)
         VoiceSession.historyPersisted(id, true)

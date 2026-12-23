@@ -44,6 +44,26 @@ class NothingIsLostTest {
         assertEquals("", field.text)
     }
 
+    /** The app shows the words a moment after it got them, and Cancel is still on the screen. */
+    private fun wordsAreReportedAndKeptAfter(cancel: RecordingBench.() -> Unit) = bench {
+        start(); speak(1_000); release()
+        field.connection.appliesAfterMs = 80
+        provider.tell("result", "Hello there"); pass(20)
+        assertEquals("processing", ui.phase)
+        cancel(); pass(300)
+        until("the words are kept") { history().isNotEmpty() }
+        assertEquals("Hello there", field.text)
+        assertEquals(DeliveryOutcome.CONFIRMED, ui.delivery)
+        assertEquals(listOf("Hello there"), history().map { it.text })
+    }
+
+    @Test fun cancelComesTooLateForWordsThatAreWritten() = wordsAreReportedAndKeptAfter { VoiceSession.cancel(field.service) }
+
+    @Test fun cancelInTheNotificationComesTooLateForWordsThatAreWritten() = wordsAreReportedAndKeptAfter {
+        field.service.startService(Intent(field.service, AudioCaptureService::class.java).setAction(AudioCaptureService.ACTION_CANCEL)
+            .putExtra(AudioCaptureService.EXTRA_OPERATION, VoiceSession.operationId))
+    }
+
     /** With the floating microphone on, the power button used to delete everything that was said. */
     @Test fun theScreenGoingDarkFinishesTheRecording() {
         ShadowSettings.setCanDrawOverlays(true)

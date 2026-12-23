@@ -19,7 +19,10 @@ object DictationCoordinator {
     private var selectionChanged = false
     /** Where the cursor was before Odicto itself highlighted the whole field for AI. Null when the user picked the range. */
     private var cursorBeforeHighlight: Int? = null
-    /** Until the field reports that highlight, its reports are older than the recording: a letter typed just before it. */
+    /**
+     * Until the field reports that highlight, its reports are older than the recording: a letter typed just before it. A move
+     * that is missed here changes nothing, because [deliver] writes only over the very text that AI was given, read again.
+     */
     private var highlightReported = true
     private var live = false
     private var liveTarget: DictationTarget? = null
@@ -53,21 +56,30 @@ object DictationCoordinator {
     private var requestTarget: DictationTarget? = null
     private var requestIdentity: Any? = null
     private var requestSelectionVersion = 0L
+    private var deliveredId: String? = null
+
+    /** Whether [deliver] is done with this operation. Its words may be in the field, so it can no longer be cancelled, only reported. */
+    fun delivered(operationId: String) = operationId.isNotEmpty() && operationId == deliveredId
 
     fun deliver(session: Long, text: String, operationId: String? = requestId): DeliveryOutcome {
         if (operation != session || operationId != requestId) return DeliveryOutcome.REJECTED_STALE
         val target = target()
         val selection = aiSelection
+        // Once the app was asked to write, an error no longer means that nothing was written.
+        var asked = false
         val outcome = try {
             // Raw never reads the field, so its proof is that no cursor report came. AI holds a stronger one: the very text it
             // read is still selected. Its own highlight causes a report too, and that one must not count as a change.
             val moved = if (selection == null) !live && target?.selectionVersion != requestSelectionVersion
                 else selectionChanged || !selection.matches(target?.readSelection())
             if (!canInsert(session) || target !== requestTarget || target?.identity != requestIdentity || moved) DeliveryOutcome.REJECTED_STALE
-            else if (live) {
-                if (liveTarget?.writeLive(text, true) == true) DeliveryOutcome.ACCEPTED_UNVERIFIED else DeliveryOutcome.REJECTED_STALE
-            } else target?.deliver(text) ?: DeliveryOutcome.REJECTED_STALE
-        } catch (_: Exception) { DeliveryOutcome.REJECTED_STALE }
+            else {
+                asked = true
+                if (live) { if (liveTarget?.writeLive(text, true) == true) DeliveryOutcome.ACCEPTED_UNVERIFIED else DeliveryOutcome.REJECTED_STALE }
+                else target?.deliver(text) ?: DeliveryOutcome.REJECTED_STALE
+            }
+        } catch (_: Exception) { if (asked) DeliveryOutcome.ACCEPTED_UNVERIFIED else DeliveryOutcome.REJECTED_STALE }
+        deliveredId = operationId
         mutableState.value = DeliveryResult(session, operationId, outcome)
         release(nothingWritten = outcome == DeliveryOutcome.REJECTED_STALE)
         return outcome

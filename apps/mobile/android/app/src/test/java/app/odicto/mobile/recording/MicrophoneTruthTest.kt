@@ -76,6 +76,20 @@ class MicrophoneTruthTest {
         assertEquals("", ui.message)
     }
 
+    /** One line, and more than one thing to say. What still holds comes back when the other one is over. */
+    @Test fun aWarningIsNotForgottenBecauseAnotherOneCameAndWent() = bench {
+        start(locked = true)
+        provider.tell("notice", "No connection yet. Trying again when you finish."); pass(5)
+        speak(1_500, peak = 0)
+        assertEquals("No sound. The microphone may be muted or in use.", ui.message)
+        provider.takesAudio = false; speak(200, peak = 0)
+        assertEquals("nothing is heard at all: that matters more", "No sound. The microphone may be muted or in use.", ui.message)
+        provider.takesAudio = true; speak(200, peak = 0)
+        assertEquals("still muted", "No sound. The microphone may be muted or in use.", ui.message)
+        speak(200)
+        assertEquals("No connection yet. Trying again when you finish.", ui.message)
+    }
+
     /** Since Android 14 the system itself refuses a recording service without the permission. */
     @Implements(Service::class)
     class RefusedService : ShadowService() {

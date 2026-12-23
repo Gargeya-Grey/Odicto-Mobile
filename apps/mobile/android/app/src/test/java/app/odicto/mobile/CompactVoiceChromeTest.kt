@@ -70,13 +70,13 @@ class CompactVoiceChromeTest {
             val service = owner.get()
             val root = service.onCreateInputView()
             app.odicto.mobile.dictation.VoiceSession.update { VoiceUi(
-                phase = "done", finalText = "test result", message = "Typed · Copy it if it is missing · Saved to history",
+                phase = "done", finalText = "test result", message = "Check the field · Tap Copy if the text is missing · Saved to history",
                 delivery = app.odicto.mobile.dictation.DeliveryOutcome.ACCEPTED_UNVERIFIED,
                 historyPersistence = app.odicto.mobile.dictation.HistoryPersistence.SAVED,
             ) }
             service.javaClass.getDeclaredMethod("renderTopStatus").apply { isAccessible = true }.invoke(service)
             val status = root.findViewById<android.widget.TextView>(R.id.ime_polish_status)
-            assertEquals("Typed · Copy if missing", status.text.toString())
+            assertEquals("Text missing? Tap Copy", status.text.toString())
             assertFalse(status.isClickable)
             assertEquals(1, status.maxLines)
             assertEquals(android.view.Gravity.START, status.gravity and android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)

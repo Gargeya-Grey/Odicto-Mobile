@@ -155,9 +155,18 @@ class DictationCoordinatorTest {
         val session = DictationCoordinator.editorReady()
         assertTrue(DictationCoordinator.start(session, true))
         DictationCoordinator.process(session)
-        assertEquals(DeliveryOutcome.REJECTED_STALE, DictationCoordinator.deliver(session, "hi"))
+        assertEquals("the app may have written it before it went away", DeliveryOutcome.ACCEPTED_UNVERIFIED, DictationCoordinator.deliver(session, "hi"))
         assertFalse(DictationCoordinator.state.value is DictationState.SavedToHistory)
         assertNull(DictationCoordinator.aiSelection)
+    }
+    @Test fun anEditorThatGoesAwayBeforeTheCommitGetsNothing() {
+        var gone = false
+        DictationCoordinator.registerTarget(target(selection = { check(!gone); AiSelection(0, 5, "hello") }, paste = { throw AssertionError("written") }))
+        val session = DictationCoordinator.editorReady()
+        assertTrue(DictationCoordinator.start(session, true))
+        DictationCoordinator.process(session)
+        gone = true
+        assertEquals(DeliveryOutcome.REJECTED_STALE, runCatching { DictationCoordinator.deliver(session, "hi") }.getOrNull())
     }
     @Test fun acceptedDeliveryIsNotConfirmedOrSaved() {
         DictationCoordinator.registerTarget(target())

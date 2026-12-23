@@ -65,7 +65,7 @@ class KeyboardStatusPresentationTest {
             voice(VoiceUi(phase = "done", mode = mode, resultId = "one", finalText = "synthetic", message = "longer text", delivery = outcome), "one", 0, 3000)
         }.current(0)!!.summary
         assertEquals("Text inserted", summary(DeliveryOutcome.CONFIRMED))
-        assertEquals("Typed · Copy if missing", summary(DeliveryOutcome.ACCEPTED_UNVERIFIED))
+        assertEquals("Text missing? Tap Copy", summary(DeliveryOutcome.ACCEPTED_UNVERIFIED))
         assertEquals("Not inserted · Tap Copy", summary(DeliveryOutcome.REJECTED_STALE))
         assertEquals("Live had typed a part already", "Typing stopped · Tap Copy", summary(DeliveryOutcome.REJECTED_STALE, "live"))
     }

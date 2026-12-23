@@ -18,7 +18,8 @@ Raw, AI, and Live use the keyboard microphone; the floating microphone is option
 - `voice-no-connection`: with Gemini speech, a finished recording is tried again for up to 25 s (55 s for a long one), with a status line and a working Cancel, before it gives up. Groq speech says at once that there is no connection.
 - `voice-wrong-key`: a key that the provider refuses ends the dictation at once with a message that names the key and says to check it in Odicto, in Raw, AI and Live. Prove it only on an install with no real key saved.
 - `voice-live-cursor`: when the cursor or the field changes during Live, typing stops and the recording goes on; Copy and History have every word.
-- `voice-microphone-truth`: a muted or occupied microphone is named while the user speaks, a slow connection only while it lasts, and a missing permission says where to give it.
+- `voice-microphone-truth`: a muted or occupied microphone is named while the user speaks, a slow connection only while it lasts, and a missing permission says where to give it. One line shows the most important thing that still holds: muted, then the time left, then the connection.
+- `voice-delivery-truth`: "Text inserted" only when the field showed the words. Otherwise the line says to check the field and that Copy has them. Cancel after the words are written changes nothing; they are reported and kept.
 - `voice-music`: music pauses while the microphone listens and goes on when it closes.
 - `voice-last-word`: the microphone stays open for up to 360 ms longer than its fixed 120 ms while the last word still sounds, in every mode and from both microphones.
 

@@ -43,7 +43,7 @@ class OdictoImeService : InputMethodService() {
     private var liveInsertion: LiveInsertion? = null
     private var liveEditor: Long? = null
     private var liveConnection: android.view.inputmethod.InputConnection? = null
-    /** The last accepted voice write, until [showsDelivered] has looked for it: [text] must end at a plain cursor at [end]. */
+    /** The last voice write, until [showsDelivered] has looked for it: [text] must end at a plain cursor at [end]. */
     private class Written(val editor: Long?, val connection: android.view.inputmethod.InputConnection, val end: Int, val text: String)
     private var written: Written? = null
     private var clipboardCapture: ClipboardCapture? = null
@@ -772,10 +772,13 @@ class OdictoImeService : InputMethodService() {
         if (currentInputConnection !== connection || session != editorSession || selectionGeneration != generation || !EditorPolicy.permits(currentInputEditorInfo)) return false
         controller?.onExternalEdit(selectionStart, selectionEnd)
         val start = minOf(target?.start ?: selectionStart, target?.end ?: selectionEnd)
-        return connection.commitText(text, 1).also { accepted -> if (accepted && start >= 0) written = Written(editorSession, connection, start + text.length, text) }
+        if (start >= 0) written = Written(editorSession, connection, start + text.length, text)
+        // From here on the app may have the words, whatever it answers.
+        runCatching { connection.commitText(text, 1) }
+        return true
     }
     /**
-     * An app can accept text and drop it, cut it or show it a few frames later, so a returned `true` proves nothing. The same
+     * An app can accept text and drop it, cut it or show it a few frames later, so its answer proves nothing. The same
      * characters right before a cursor that stands where they must end do: that place tells them apart from equal words that
      * were already there. Reads only Odicto's own words back, for a moment, and never writes again.
      */
@@ -867,16 +870,22 @@ class OdictoImeService : InputMethodService() {
         if (session == null || session != liveEditor || currentInputConnection !== liveConnection || !EditorPolicy.permits(currentInputEditorInfo)) return false
         val writer = liveInsertion ?: return false
         val connection = currentInputConnection ?: return false
-        return try {
+        val end = writer.end - writer.text.length + text.length
+        // Whether the app has these words now, or may have them.
+        var sent = false
+        val shown = try {
             val preceding = if (writer.text.isEmpty()) "" else connection.getTextBeforeCursor(writer.text.length, 0)?.toString().orEmpty()
-            val ok = writer.update(readSelection(), preceding, text) {
+            writer.update(readSelection(), preceding, text) {
                 controller?.onExternalEdit(selectionStart, selectionEnd)
+                sent = true
                 connection.setComposingText(it, 1)
             }
-            val done = ok && (!finish || connection.finishComposingText())
-            if (done && finish) written = Written(session, connection, writer.end, writer.text)
-            done
         } catch (_: Exception) { writer.stop(); false }
+        if (!finish) return shown
+        if (!shown && !sent) return false
+        runCatching { connection.finishComposingText() }
+        written = Written(session, connection, end, text)
+        return true
     }
     private fun endLive() {
         if (liveInsertion != null && session != null && session == liveEditor && currentInputConnection === liveConnection) {

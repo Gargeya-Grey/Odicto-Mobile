@@ -118,6 +118,25 @@ class VoiceInEditorTest {
         }
     }
 
+    /** Its answer is not a proof either way. What stands in the field is. */
+    @Test fun wordsThatArriveAreConfirmedEvenWhenTheAppSaysNo() {
+        for (mode in listOf("raw", "live")) HostedEditor("Hello ").use { host ->
+            host.startVoice(mode)
+            host.connection.saysNo = true
+            assertEquals(mode, DeliveryOutcome.CONFIRMED, host.deliver("world."))
+            assertEquals("Hello world.", host.text)
+        }
+    }
+
+    @Test fun anAppThatSaysNoAndCannotBeReadIsNeverCalledUnchanged() {
+        HostedEditor("Hello ").use { host ->
+            host.startVoice("raw")
+            host.connection.saysNo = true; host.connection.readable = false
+            assertEquals(DeliveryOutcome.ACCEPTED_UNVERIFIED, host.deliver("world."))
+            assertEquals("Check the field · Tap Copy if the text is missing", VoiceSession.state.value.message)
+        }
+    }
+
     @Test fun anAppThatCannotBeReadIsNotConfirmed() {
         HostedEditor("Hello ").use { host ->
             host.startVoice("raw")

@@ -22,6 +22,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import java.util.EnumSet
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -64,7 +65,8 @@ class AudioCaptureService : Service() {
         }
         when (intent?.action) {
             ACTION_STOP -> finish()
-            ACTION_CANCEL -> { ended = true; if (VoiceSession.owns(operation)) { DictationCoordinator.cancel(); updateVoice { VoiceUi(mode = VoicePreferences.state.value.mode) } }; shutdown() }
+            // Not once the words are written: then the result is on its way.
+            ACTION_CANCEL -> if (!DictationCoordinator.delivered(operation)) { ended = true; if (VoiceSession.owns(operation)) { DictationCoordinator.cancel(); updateVoice { VoiceUi(mode = VoicePreferences.state.value.mode) } }; shutdown() }
             ACTION_START -> if (!started) { started = true; startedAt = SystemClock.uptimeMillis(); editor = intent.getLongExtra(EXTRA_SESSION, -1); operation = intent.getStringExtra(EXTRA_OPERATION).orEmpty(); connect() }
         }
         return START_NOT_STICKY
@@ -136,7 +138,7 @@ class AudioCaptureService : Service() {
                 "interim" -> { updateVoice { it.copy(interim = event.getString("text")) }; streamLive(number) }
                 "final" -> { updateVoice { it.copy(finalText = event.getString("text"), interim = "") }; streamLive(number) }
                 // A status line from the transport, such as a provider that is busy. The session goes on.
-                "notice" -> updateVoice { it.copy(message = event.getString("text")) }
+                "notice" -> say(event.getString("text"))
                 "processing" -> updateVoice { it.copy(message = if (it.mode == "ai") "Writing your answer…" else "Finishing…") }
                 "result" -> {
                     if (event.getString("operationId") != operation || event.getLong("editorSession") != editor) return
@@ -206,14 +208,14 @@ class AudioCaptureService : Service() {
             val sent = if (transportReady) flushBacklog() && sendFrame(buffer, count) else backlog.add(buffer.copyOf(count))
             // A transient stall must not kill a long dictation: skip the frame and keep the
             // session alive. A transport that is truly gone reports its own failure event.
-            slow.show(!sent && transportReady)
+            warn(Warning.SLOW, !sent && transportReady)
             // Nothing is buffering into a provider that never connected; the timeout is the bound.
             if (!sent && !transportReady && backlog.isFull) { withContext(Dispatchers.Main) { error("Connection timed out. Try again.") }; break }
             var peak = 0
             for (i in 0 until count - 1 step 2) peak = maxOf(peak, abs(((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 255)).toShort().toInt()))
             if (peak > maxPeak) maxPeak = peak
             zeros = if (peak == 0) zeros + count else 0
-            muted.show(zeros >= MUTED_BYTES)
+            warn(Warning.MUTED, zeros >= MUTED_BYTES)
             ending.add(buffer, count)
             // The meter must never hold up the next read: a stalled main thread would overrun the microphone.
             // The square root is about how loud a voice sounds: an ordinary one at arm's length (3,000) fills half the ring.
@@ -222,28 +224,31 @@ class AudioCaptureService : Service() {
             if (finishing) stopFrame = ending.extend(framesRead, stopFrame)
             if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break
             // Nobody should be cut off in the middle of a sentence.
-            limit.show(audioBytes in WARNING_BYTES until WARNING_BYTES + 5 * BYTES_PER_SECOND)
+            warn(Warning.LIMIT, audioBytes in WARNING_BYTES until WARNING_BYTES + 5 * BYTES_PER_SECOND)
             if (audioBytes >= LIMIT_BYTES) { withContext(Dispatchers.Main) { if (VoiceSession.owns(operation)) VoiceSession.finish(this@AudioCaptureService, "Time limit reached. Finishing…") }; break }
         }
     }
 
-    /** A line that the user sees for as long as its reason lasts. The capture thread decides, and never waits for the screen. */
-    private inner class Warning(private val text: String) {
-        private var shown = false
-        fun show(now: Boolean) {
-            if (now == shown) return
-            shown = now
-            scope.launch { updateVoice { when {
-                it.phase != "recording" -> it
-                now -> it.copy(message = text)
-                it.message == text -> it.copy(message = "")
-                else -> it
-            } } }
-        }
+    /** What can go wrong while the user speaks, the most important one first. Each holds for as long as its reason lasts. */
+    private enum class Warning(val line: String) {
+        MUTED(AudioCaptureService.MUTED),
+        LIMIT("${(LIMIT_BYTES - WARNING_BYTES) / BYTES_PER_SECOND} seconds left"),
+        SLOW("Connection is slow. Some audio may be missing."),
     }
-    private val slow = Warning("Connection is slow. Some audio may be missing.")
-    private val muted = Warning(MUTED)
-    private val limit = Warning("${(LIMIT_BYTES - WARNING_BYTES) / BYTES_PER_SECOND} seconds left")
+    /** What the capture thread found last, so it speaks up only when that changes. */
+    private val found = EnumSet.noneOf(Warning::class.java)
+    /** The same on the main thread, and what the dictation itself said last. There is one line for all of it, see [showLine]. */
+    private val warnings = EnumSet.noneOf(Warning::class.java)
+    private var said = ""
+
+    /** The capture thread decides, and never waits for the screen. */
+    private fun warn(warning: Warning, now: Boolean) {
+        if (now == (warning in found)) return
+        if (now) found += warning else found -= warning
+        scope.launch { if (now) warnings += warning else warnings -= warning; showLine() }
+    }
+    private fun say(line: String) { said = line; if (VoiceSession.state.value.phase == "recording") showLine() else updateVoice { it.copy(message = line) } }
+    private fun showLine() = updateVoice { if (it.phase == "recording") it.copy(message = warnings.firstOrNull()?.line ?: said) else it }
 
     private fun sendFrame(bytes: ByteArray, count: Int): Boolean = transport?.sendAudio(bytes, count) == true
 
@@ -313,7 +318,7 @@ class AudioCaptureService : Service() {
         if (ended || !VoiceSession.owns(operation)) return
         typingStopped = true
         DictationCoordinator.stopLive(editor, operation)
-        updateVoice { it.copy(message = "Typing stopped, your words are kept") }
+        say("Typing stopped, your words are kept")
     }
     private fun error(message: String) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return

@@ -34,7 +34,7 @@ class KeyboardStatusPresentation {
         value.phase == "done" -> when (value.delivery) {
             DeliveryOutcome.CONFIRMED -> "Text inserted"
             DeliveryOutcome.REJECTED_STALE -> if (value.mode == "live") "Typing stopped · Tap Copy" else "Not inserted · Tap Copy"
-            else -> "Typed · Copy if missing"
+            else -> "Text missing? Tap Copy"
         }
         // A recording carries a message only when something needs attention; the row still says what is happening.
         value.phase == "recording" && value.message.isBlank() -> if (value.locked) "Hands-free" else "Listening…"

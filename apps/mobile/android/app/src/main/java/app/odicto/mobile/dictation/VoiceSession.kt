@@ -53,7 +53,7 @@ object VoiceSession {
         update { it.copy(phase = "done", finalText = output, interim = "", level = 0f, resultId = id, inserted = inserted, delivery = outcome, historyPersistence = HistoryPersistence.PENDING,
             message = when (outcome) {
                 DeliveryOutcome.CONFIRMED -> "Text inserted"
-                DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Typed · Copy it if it is missing"
+                DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Check the field · Tap Copy if the text is missing"
                 DeliveryOutcome.REJECTED_STALE -> if (it.mode == "live") "Typing stopped early · Copy has all your words"
                     else "The field changed, so nothing was typed · Copy your text"
             }) }
@@ -99,7 +99,8 @@ object VoiceSession {
         if (!command(context, AudioCaptureService.ACTION_STOP)) { transportActive = false; fail("Recording service stopped. Start again in the intended field.") }
     }
     fun cancel(context: Context) {
-        if (!mutable.value.busy) return
+        // The words are written, and the keyboard is only looking for them: the result comes in a moment.
+        if (!mutable.value.busy || DictationCoordinator.delivered(operationId)) return
         if (!command(context, AudioCaptureService.ACTION_CANCEL)) transportActive = false
         DictationCoordinator.cancel(); operationId = ""; mutable.value = VoiceUi(mode = VoicePreferences.state.value.mode)
     }
