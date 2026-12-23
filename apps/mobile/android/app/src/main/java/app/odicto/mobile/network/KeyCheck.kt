@@ -13,6 +13,19 @@ enum class KeyVerdict(val wire: String) { WORKS("works"), REJECTED("rejected"), 
 data class KeyCheckResult(val verdict: KeyVerdict, val message: String = "")
 
 /**
+ * Google's own word for a wrong or expired key. A request is answered with a bad request that names the reason; a Live
+ * socket opens and is then closed with 1007 and a sentence. Any other bad request is not the key's fault.
+ */
+internal fun googleRefusesKey(code: Int, said: String): Boolean = when (code) {
+    400, 401 -> "API_KEY_INVALID" in said
+    1007 -> said.startsWith("API key", ignoreCase = true)
+    else -> false
+}
+
+/** The start of an error answer, read for a known reason and never shown or logged. Empty when it cannot be read. */
+internal fun Response.said(): String = try { peekBody(16L * 1024).string() } catch (_: IOException) { "" }
+
+/**
  * Asks a provider once whether a key works, when the user saves a new key. The request is a small GET that carries the
  * key and nothing else: no audio, no text, no settings. It uses no quota for speech or answers, and neither the key nor
  * the answer is logged. A key that works here can still lack access to one model.
@@ -48,12 +61,11 @@ class KeyCheck(client: OkHttpClient? = null) {
      * answers 401 for an address that is not allowed, and Google answers a wrong or expired key with a bad request.
      */
     private fun refused(provider: String, response: Response): Boolean {
-        fun says(reason: String) = response.peekBody(MAX_ERROR_BYTES).string().contains(reason)
         return when (provider) {
-            "gemini" -> response.code in setOf(400, 401) && says("API_KEY_INVALID")
+            "gemini" -> googleRefusesKey(response.code, response.said())
             // OpenRouter gives no reason, and this address answers only about the key.
             "openrouter" -> response.code == 401
-            else -> response.code == 401 && says("invalid_api_key")
+            else -> response.code == 401 && "invalid_api_key" in response.said()
         }
     }
 
@@ -64,7 +76,6 @@ class KeyCheck(client: OkHttpClient? = null) {
 
     companion object {
         const val WRONG_KEY = "This key does not work. Copy the whole key and paste it again."
-        private const val MAX_ERROR_BYTES = 16L * 1024
         private val NAMES = mapOf("gemini" to "Google", "groq" to "Groq", "openrouter" to "OpenRouter", "openai" to "OpenAI")
         /** OpenRouter lists its models for any key, so its test asks for the key's own record instead. */
         private val ENDPOINTS = mapOf(

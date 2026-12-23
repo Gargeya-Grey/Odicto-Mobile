@@ -15,7 +15,8 @@ Raw, AI, and Live use the keyboard microphone; the floating microphone is option
 - `voice-hinglish` with Hinglish output on writes spoken English words in English spelling and Hindi words in Latin script, on the device.
 - `voice-openai-live` streams through the explicitly chosen OpenAI Live model and key, with the same guarded composing/insertion lifecycle.
 - `voice-nothing-lost`: a recording is thrown away only by a cancel button or by moving into a protected field. The power button (with the floating microphone on), a system gesture during a hold, a second finger and the time limit finish it instead.
-- `voice-no-connection`: a finished recording waits up to 25 s (55 s for a long one) for a connection, with a status line and a working Cancel, before it gives up.
+- `voice-no-connection`: with Gemini speech, a finished recording is tried again for up to 25 s (55 s for a long one), with a status line and a working Cancel, before it gives up. Groq speech says at once that there is no connection.
+- `voice-wrong-key`: a key that the provider refuses ends the dictation at once with a message that names the key and says to check it in Odicto, in Raw, AI and Live. Prove it only on an install with no real key saved.
 - `voice-live-cursor`: when the cursor or the field changes during Live, typing stops and the recording goes on; Copy and History have every word.
 - `voice-microphone-truth`: a muted or occupied microphone is named while the user speaks, a slow connection only while it lasts, and a missing permission says where to give it.
 - `voice-music`: music pauses while the microphone listens and goes on when it closes.

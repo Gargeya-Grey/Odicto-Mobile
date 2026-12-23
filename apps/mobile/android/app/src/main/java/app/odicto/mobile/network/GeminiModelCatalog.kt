@@ -40,8 +40,8 @@ class GeminiModelCatalog(client: OkHttpClient? = null) {
                     .header("Accept", "application/json")
                     .get().build()
                 val response = client.newCall(request).execute().use { result ->
-                    if (!result.isSuccessful) throw GeminiCatalogException(when (result.code) {
-                        401 -> "Gemini rejected the API key. Check your key."
+                    if (!result.isSuccessful) throw GeminiCatalogException(when (if (googleRefusesKey(result.code, result.said())) 401 else result.code) {
+                        401 -> "Your Gemini key does not work. Check it under API keys."
                         402 -> "Gemini requires payment for this request. Check your billing settings."
                         403 -> "Gemini denied access. Check your project, billing, and model availability."
                         429 -> "Gemini rate limit or quota reached. Try again later."

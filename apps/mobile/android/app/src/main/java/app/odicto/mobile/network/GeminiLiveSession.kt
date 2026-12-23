@@ -94,8 +94,8 @@ internal class GeminiLiveSession(
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = received(id, webSocket, bytes.utf8())
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
                 lost(id, t.javaClass.simpleName, http = response?.code, offline = NoConnection.isWhy(t))
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); lost(id, "close", close = code) }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(id, "close", close = code)
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); lost(id, "close", close = code, said = reason) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(id, "close", close = code, said = reason)
         })
         synchronized(this) { if (current(id)) { if (socket == null) socket = created } else created.cancel() }
     }
@@ -247,12 +247,12 @@ internal class GeminiLiveSession(
         return lostLocked(id, why, null, null)
     }
 
-    private fun lost(id: Int, why: String, http: Int? = null, close: Int? = null, offline: Boolean = false) {
-        val next = synchronized(this) { lostLocked(id, why, http, close, offline) }
+    private fun lost(id: Int, why: String, http: Int? = null, close: Int? = null, offline: Boolean = false, said: String = "") {
+        val next = synchronized(this) { lostLocked(id, why, http, close, offline, said) }
         next?.invoke()
     }
 
-    private fun lostLocked(id: Int, why: String, http: Int?, close: Int?, offline: Boolean = false): (() -> Unit)? {
+    private fun lostLocked(id: Int, why: String, http: Int?, close: Int?, offline: Boolean = false, said: String = ""): (() -> Unit)? {
         if (!current(id)) return null
         socket = null
         log("live lost why=$why http=$http close=$close phase=${phase.name.lowercase()} reconnects=$reconnects sentBytes=$sent")
@@ -261,6 +261,7 @@ internal class GeminiLiveSession(
             http != null && http in 400..499 && http != 408 && http != 429 -> {
                 fail(DirectVoiceTransport.providerError("Gemini Live", http)); null
             }
+            close != null && googleRefusesKey(close, said) -> { fail(DirectVoiceTransport.providerError("Gemini Live", close, said)); null }
             phase == Phase.ENDING && !racing -> startRescue("lost_after_release")
             // The rescue already runs: it finishes alone, or it has failed and nothing is left to wait for.
             phase == Phase.ENDING -> { val failed = rescueError; if (failed != null) fail(failed) else phase = Phase.RESCUE; null }

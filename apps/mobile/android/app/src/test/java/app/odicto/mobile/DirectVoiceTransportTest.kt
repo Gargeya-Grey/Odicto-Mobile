@@ -50,7 +50,7 @@ class DirectVoiceTransportTest {
     @Test fun deniedAccessDoesNotClaimTheApiKeyIsInvalid() {
         val message = DirectVoiceTransport.providerError("Gemini", 403)
         assertTrue(message.contains("billing"))
-        assertFalse(message.contains("rejected the API key"))
+        assertFalse(message, message.contains("does not work"))
     }
 
     // ---- configuration ----
@@ -67,21 +67,21 @@ class DirectVoiceTransportTest {
             rejects(DirectVoiceConfig(mode, speechKey = "k", answerKey = "k", liveKey = "k", spokenLanguage = "xx"), "Choose a supported spoken language or Automatic.")
             rejects(DirectVoiceConfig(mode, speechKey = "k", answerKey = "k", liveKey = "k", vocabularyHints = listOf("x".repeat(225))), "Keep vocabulary hints short.")
         }
-        rejects(DirectVoiceConfig("raw"), "Add your Gemini key in Voice settings.")
-        rejects(DirectVoiceConfig("raw", speechKey = "  "), "Add your Gemini key in Voice settings.")
-        rejects(DirectVoiceConfig("raw", answerKey = "answer-only"), "Add your Gemini key in Voice settings.")
-        rejects(DirectVoiceConfig("ai", answerKey = "k"), "Add your Gemini key in Voice settings.")
+        rejects(DirectVoiceConfig("raw"), "Open Odicto and add your Gemini key.")
+        rejects(DirectVoiceConfig("raw", speechKey = "  "), "Open Odicto and add your Gemini key.")
+        rejects(DirectVoiceConfig("raw", answerKey = "answer-only"), "Open Odicto and add your Gemini key.")
+        rejects(DirectVoiceConfig("ai", answerKey = "k"), "Open Odicto and add your Gemini key.")
     }
 
     @Test fun aiAndLiveKeepTheirOwnChecks() {
-        rejects(DirectVoiceConfig("ai", speechKey = "k"), "Add your Gemini key in Voice settings.")
-        rejects(DirectVoiceConfig("ai", "openrouter", "m", speechKey = "k"), "Add your OpenRouter key in Voice settings.")
-        rejects(DirectVoiceConfig("ai", "openrouter", "", speechKey = "k", answerKey = "k"), "Choose an OpenRouter model in Voice settings.")
+        rejects(DirectVoiceConfig("ai", speechKey = "k"), "Open Odicto and add your Gemini key.")
+        rejects(DirectVoiceConfig("ai", "openrouter", "m", speechKey = "k"), "Open Odicto and add your OpenRouter key.")
+        rejects(DirectVoiceConfig("ai", "openrouter", "", speechKey = "k", answerKey = "k"), "Open Odicto and choose an OpenRouter model.")
         rejects(DirectVoiceConfig("ai", "bogus", "m", speechKey = "k", answerKey = "k"), "Choose Gemini or OpenRouter for AI.")
         rejects(DirectVoiceConfig("ai", speechKey = "k", answerKey = "k", selectedText = "a".repeat(20_001)), "Selection or system prompt is too long.")
         rejects(DirectVoiceConfig("ai", speechKey = "k", answerKey = "k", systemPrompt = "a".repeat(8_001)), "Selection or system prompt is too long.")
-        rejects(DirectVoiceConfig("live"), "Add your Gemini key for Live in Voice settings.")
-        rejects(DirectVoiceConfig("live", liveProvider = "openai"), "Add your OpenAI key for Live in Voice settings.")
+        rejects(DirectVoiceConfig("live"), "Open Odicto and add your Gemini key.")
+        rejects(DirectVoiceConfig("live", liveProvider = "openai"), "Open Odicto and add your OpenAI key.")
         rejects(DirectVoiceConfig("live", liveProvider = "bogus", liveKey = "k"), "Choose Gemini or OpenAI for Live.")
         rejects(DirectVoiceConfig("live", liveProvider = "openai", liveKey = "k", openaiLiveModel = "whisper-x"), "Choose a supported OpenAI Live model.")
     }
@@ -219,9 +219,23 @@ class DirectVoiceTransportTest {
     @Test fun aRejectedKeyFailsAtOnceWithTheProviderMessageAndNoResult() {
         val r = run(speechConfig(), Reply.Http(401))
         assertEquals(listOf("ready", "error"), r.types())
-        assertEquals(DirectVoiceTransport.providerError("Gemini", 401), r.of("error").single().getString("message"))
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", r.of("error").single().getString("message"))
         assertEquals(1, r.requests.size)
         assertTrue(r.pauses.isEmpty())
+    }
+
+    @Test fun aWrongGeminiKeyIsNamedInRawAndInTheAiAnswer() {
+        val raw = run(speechConfig(), Reply.Http(400, GOOGLE_WRONG_KEY))
+        assertEquals(listOf("ready", "error"), raw.types())
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", raw.of("error").single().getString("message"))
+        val ai = run(speechConfig("ai"), speech("write a note"), Reply.Http(400, GOOGLE_WRONG_KEY))
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", ai.of("error").single().getString("message"))
+        assertEquals("one request for the words and one for the answer", 2, ai.requests.size)
+    }
+
+    @Test fun anotherBadRequestDoesNotBlameTheKey() {
+        val r = run(speechConfig(), Reply.Http(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\"}}"))
+        assertEquals("Gemini request failed (HTTP 400). Try again.", r.of("error").single().getString("message"))
     }
 
     @Test fun noAudioAndABlankTranscriptBothReportNoSpeech() {

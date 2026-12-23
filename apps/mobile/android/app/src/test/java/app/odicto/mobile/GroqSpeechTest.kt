@@ -220,40 +220,26 @@ class GroqSpeechTest {
     @Test fun aMissingGroqKeyIsRefusedBeforeRecording() {
         val transport = DirectVoiceTransport(DirectVoiceConfig("raw", speechProvider = SpeechProvider.GROQ), "op", 1, {})
         try { transport.open(); fail("a missing key was accepted") }
-        catch (e: VoiceConfigurationException) { assertEquals("Add your Groq key in Voice settings.", e.message) }
+        catch (e: VoiceConfigurationException) { assertEquals("Open Odicto and add your Groq key.", e.message) }
         finally { transport.cancel() }
     }
 
     @Test fun aRejectedGroqKeyIsOneErrorWithTheProviderMessage() {
         val r = run(groq(), Reply.Http(401))
         assertEquals(listOf("ready", "error"), r.types())
-        assertEquals("Groq rejected the API key. Check Voice settings.", r.of("error").single().getString("message"))
+        assertEquals("Your Groq key does not work. Check it in Odicto.", r.of("error").single().getString("message"))
         assertEquals(1, r.requests.size)
     }
 
-    @Test fun withoutAConnectionTheRecordingWaitsForItAndIsSentOnce() {
-        val r = run(groq(), Reply.Offline, Reply.Offline, heard("Hello"))
-        assertEquals(listOf("ready", "notice", "notice", "final", "result"), r.types())
-        assertEquals("No connection. Trying again…", r.of("notice").last().getString("text"))
-        assertEquals("Hello", r.of("result").single().getString("text"))
-        assertEquals("two that never left the phone, and the one that Groq answered", 3, r.requests.size)
-    }
-
-    @Test fun withoutAnyConnectionGroqGivesUpAfterAWhileAndSaysWhy() {
-        var waited = 0L
-        val engine = GroqTranscriber("groq-key", "", false, emptyList(), FakeApi(Reply.Offline).client, FakeApi(Reply.Offline).client,
-            pause = { waited += it }, now = { waited * 1_000_000 })
-        engine.append(noisePcm(3200), 3200)
-        val failure = try { engine.finish(); null } catch (e: ProviderFailure) { e }
-        assertEquals("No internet connection. Connect and dictate again.", failure?.message)
-        assertTrue("$waited ms", waited in 18_000..25_000)
-        assertTrue("the service waits longer than that", engine.finishBudgetMs > waited + GroqTranscriber.requestLimitMs(3200))
-    }
-
-    @Test fun aRequestThatGroqMayHaveReceivedIsNotSentAgain() {
-        val r = run(groq(), Reply.Fail())
-        assertEquals(listOf("ready", "error"), r.types())
-        assertEquals(1, r.requests.size)
+    @Test fun aFailedGroqRequestIsNeverSentAgainAndAMissingConnectionIsNamed() {
+        for ((reply, message) in listOf(
+            Reply.Offline to "No internet connection. Connect and dictate again.",
+            Reply.Fail() to "Provider connection failed. Check your internet connection and try again.")) {
+            val r = run(groq(), reply, heard("too late"))
+            assertEquals(listOf("ready", "error"), r.types())
+            assertEquals(message, r.of("error").single().getString("message"))
+            assertEquals(1, r.requests.size)
+        }
     }
 
     @Test fun aBlankWhisperAnswerReportsNoSpeech() {

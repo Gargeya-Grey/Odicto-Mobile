@@ -432,6 +432,18 @@ class GeminiLiveSessionTest {
         assertRescuedAll(rig)
     }
 
+    @Test fun aWrongKeyEndsLiveAtOnceInsteadOfLettingTheUserTalk() {
+        val rig = Rig()
+        rig.session.open()
+        rig.feed(3_200)
+        rig.sockets.closing(1007, reason = GOOGLE_LIVE_WRONG_KEY)
+        assertEquals(listOf("ready", "error"), rig.types())
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", rig.of("error").single().getString("message"))
+        assertTrue("no reconnect", rig.delayed.isEmpty())
+        assertFalse("the session is over", rig.session.sendAudio(ByteArray(2), 2))
+        assertEquals(0, rig.api.count)
+    }
+
     @Test fun keyAndModelErrorsOnUpgradeEndTheSessionWithOneError() {
         for (code in intArrayOf(400, 401, 403, 404)) {
             val rig = Rig()

@@ -28,11 +28,9 @@ internal interface SpeechEngine {
 
 /**
  * A phone without a connection: airplane mode, a lift, a change of network. The provider got nothing, so asking again costs
- * nothing and can never write words twice. A finished recording therefore waits for the connection instead of being lost.
+ * nothing and can never write words twice. [GeminiTranscriber] therefore keeps asking until its time budget ends.
  */
 internal object NoConnection {
-    /** How long a finished recording waits. */
-    const val LIMIT_MS = 25_000L
     const val WAITING = "No connection. Trying again…"
     const val GAVE_UP = "No internet connection. Connect and dictate again."
     /** True when the phone found no way to the provider. A timeout is not proof: the provider may have the request. */

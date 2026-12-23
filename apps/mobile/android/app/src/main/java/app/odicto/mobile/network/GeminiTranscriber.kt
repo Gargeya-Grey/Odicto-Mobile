@@ -296,7 +296,7 @@ internal class GeminiTranscriber(
 
     private fun read(response: Response): Outcome = response.use {
         val body = try { it.body?.string().orEmpty() } catch (e: IOException) { return Outcome(error = e) }
-        if (!it.isSuccessful) return Outcome(status = it.code)
+        if (!it.isSuccessful) return Outcome(status = it.code, said = body)
         try { Outcome(status = it.code, text = transcriptOf(JSONObject(body))) }
         catch (e: ProviderFailure) { Outcome(status = it.code, failure = e) }
         catch (_: Exception) { Outcome(status = it.code, failure = ProviderFailure("Invalid Gemini response. Try again.")) }
@@ -355,13 +355,14 @@ internal class GeminiTranscriber(
         }
     }
 
-    /** How one request ended. [sent] is false when it failed before its whole body had left the phone. */
-    private class Outcome(val status: Int? = null, val text: String? = null, val error: IOException? = null, val sent: Boolean = true, private val failure: ProviderFailure? = null) {
+    /** How one request ended. [sent] is false when it failed before its whole body had left the phone; [said] is an error answer. */
+    private class Outcome(val status: Int? = null, val text: String? = null, val error: IOException? = null, val sent: Boolean = true,
+                          private val failure: ProviderFailure? = null, private val said: String = "") {
         val retryable: Boolean get() = text == null && failure == null && (error != null || status in RETRYABLE_STATUS)
         val label: String get() = when { text != null -> "ok"; status != null -> "http_$status"; else -> error?.javaClass?.simpleName ?: "failed" }
         fun failure(): ProviderFailure = failure ?: when {
             status in RETRYABLE_STATUS -> ProviderFailure("Gemini is overloaded right now. Try again in a moment.", status)
-            status != null -> ProviderFailure(DirectVoiceTransport.providerError("Gemini", status), status)
+            status != null -> ProviderFailure(DirectVoiceTransport.providerError("Gemini", status, said), status)
             !sent && (NoConnection.isWhy(error) || error is SocketTimeoutException) -> ProviderFailure(NoConnection.GAVE_UP)
             else -> ProviderFailure("Provider connection failed. Check your internet connection and try again.")
         }

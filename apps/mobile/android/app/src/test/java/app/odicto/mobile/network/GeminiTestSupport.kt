@@ -20,6 +20,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** What a fake provider does with one request. */
+/** Google's answer to a made-up key, asked on 23 Dec 2026: HTTP 400, and a Live socket closed with 1007 and the same first sentence. */
+internal const val GOOGLE_WRONG_KEY = """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT",""" +
+    """"details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}"""
+internal const val GOOGLE_LIVE_WRONG_KEY = "API key not valid. Please pass a valid API key."
+
 internal sealed interface Reply {
     class Http(val code: Int, val body: String = "{}") : Reply
     class Fail(val error: IOException = IOException("network down")) : Reply
@@ -172,7 +177,7 @@ internal class FakeSockets : WebSocket.Factory {
     fun ready(i: Int = last) { open(i); setupComplete(i) }
     fun fail(i: Int = last, error: Throwable = IOException("connection reset"), http: Int? = null) =
         listeners[i].onFailure(sockets[i], error, http?.let { upgrade(sockets[i].request(), it) })
-    fun closing(code: Int, i: Int = last) = listeners[i].onClosing(sockets[i], code, "server")
+    fun closing(code: Int, i: Int = last, reason: String = "server") = listeners[i].onClosing(sockets[i], code, reason)
     fun interim(text: String, i: Int = last) = say(JSONObject().put("serverContent", JSONObject().put("interimInputTranscription", JSONObject().put("text", text))).toString(), i)
     fun finalText(text: String, turnDone: Boolean = false, i: Int = last) = say(JSONObject().put("serverContent", JSONObject()
         .put("inputTranscription", JSONObject().put("text", text)).apply { if (turnDone) put("generationComplete", true) }).toString(), i)

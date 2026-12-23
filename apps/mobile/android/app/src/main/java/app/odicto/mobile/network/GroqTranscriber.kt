@@ -9,7 +9,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -17,8 +16,7 @@ import java.util.concurrent.TimeUnit
  * Speech to text for Raw and AI with Groq, for a user who chose Groq as the speech provider.
  *
  * The recording is compressed to lossless FLAC in memory while the user speaks and sent once, after release, to
- * `whisper-large-v3`. A failed request is not sent again, unless the phone had no connection and nothing left it
- * ([NoConnection]). [refine] is Raw mode's formatting pass: one chat request to
+ * `whisper-large-v3`. A failed request is not sent again. [refine] is Raw mode's formatting pass: one chat request to
  * Groq with the same key fixes punctuation, capitals and sentence breaks. That pass can never lose or change the
  * words: a failure, a timeout, a cut or blank reply, or a reply that changes, adds or removes a word or a number
  * ([sameWords]) returns the Whisper transcript unchanged.
@@ -39,10 +37,6 @@ internal class GroqTranscriber(
     /** The same pool with a hard [FORMAT_TIMEOUT_MS] limit, so the formatting pass can never stall a dictation. */
     private val formatClient: OkHttpClient,
     private val log: (String) -> Unit = {},
-    /** One short line for the user while the recording waits for a connection. */
-    private val notice: (String) -> Unit = {},
-    private val pause: (Long) -> Unit = { Thread.sleep(it) },
-    private val now: () -> Long = System::nanoTime,
 ) : SpeechEngine {
     private var flac: FlacEncoder? = null
     private var samples = 0L
@@ -51,7 +45,7 @@ internal class GroqTranscriber(
     @Volatile private var call: Call? = null
 
     override val sampleCount: Long get() = synchronized(this) { samples }
-    override val finishBudgetMs: Long get() = NoConnection.LIMIT_MS + requestLimitMs(sampleCount * 2) + FORMAT_TIMEOUT_MS
+    override val finishBudgetMs: Long get() = requestLimitMs(sampleCount * 2) + FORMAT_TIMEOUT_MS
 
     override fun start() {}
 
@@ -81,7 +75,7 @@ internal class GroqTranscriber(
                 .apply { VocabularyHints.prompt(vocabulary).takeIf { it.isNotEmpty() }?.let { addFormDataPart("prompt", it) } }
                 .addFormDataPart("file", "recording.flac", audio.toRequestBody("audio/flac".toMediaType())).build()
             val started = System.nanoTime()
-            val response = whenConnected { execute(Request.Builder().url("$BASE/audio/transcriptions").header("Authorization", "Bearer $key").post(form).build(), upload) }
+            val response = execute(Request.Builder().url("$BASE/audio/transcriptions").header("Authorization", "Bearer $key").post(form).build(), upload)
             log("groq flacBytes=${audio.size} groqMs=${elapsedMs(started)}")
             return response.optString("text").trim()
         } finally { audio.fill(0) }
@@ -115,20 +109,6 @@ internal class GroqTranscriber(
         catch (e: Exception) { outcome = e.javaClass.simpleName; null }
         log("punctuate punctuateMs=${elapsedMs(started)} outcome=$outcome")
         return formatted ?: heard
-    }
-
-    private fun whenConnected(send: () -> JSONObject): JSONObject {
-        val giveUp = now() + NoConnection.LIMIT_MS * 1_000_000
-        var repeats = 0
-        while (true) {
-            try { return send() } catch (e: IOException) {
-                if (!NoConnection.isWhy(e)) throw e
-                val wait = GeminiTranscriber.RETRY_DELAYS_MS.let { it[minOf(repeats++, it.lastIndex)] }
-                if (now() + wait * 1_000_000 > giveUp) throw ProviderFailure(NoConnection.GAVE_UP)
-                notice(NoConnection.WAITING)
-                pause(wait)
-            }
-        }
     }
 
     private fun execute(request: Request, using: OkHttpClient): JSONObject {
