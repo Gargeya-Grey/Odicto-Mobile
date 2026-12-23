@@ -15,6 +15,7 @@ The Odicto keyboard starts in its voice-first layout, can expand for typing, and
 - `keyboard-emoji` inserts repeated emoji without closing the panel.
 - `keyboard-refresh` keeps what the user holds and looks at when an app writes its own text into the field after every key (a card or phone number, a styled message): caps lock, the 123 page, an open emoji panel, a held Backspace, a held letter. A sent message returns to the letters.
 - `keyboard-reposition` lets the first Backspace count after a tap into a word that was just typed.
+- `keyboard-backspace` takes a whole emoji per press (a family, a flag, a skin tone, a keycap) and one sign of a written letter; a hold also empties a password or a private (incognito) field.
 - `keyboard-terminal` sends Backspace and Enter as keys to a terminal or a remote screen.
 - `keyboard-protected` refuses voice, emoji, and clipboard in protected fields while allowing ordinary typing where supported.
 - `keyboard-numpad` opens numeric and phone fields directly to large keys. Integers show digits; signed and decimal fields add their requested symbols; phone fields add +, * and #. Backspace and the editor action remain available. The collapse toggle is disabled while the keypad is required.
@@ -37,6 +38,7 @@ Preconditions: the dedicated target is unlocked and the debug keyboard is select
 - Check `keyboard-newline` in a field of several lines that shows Done or Send (the trial host, or a chat app with a synthetic contact). Tap: the action. Hold and release: a new line, no action. Hold, slide left one cell, release: the action. Press and slide off the key: nothing. In a one-line field the key has no dots and a hold does nothing more than a tap. The three dots show on comma and on such an action key, in light and dark.
 - Check `keyboard-refresh` in Chrome on a local page with `<input oninput="this.value = this.value.replace(/\D/g, '').replace(/(.{4})(?=.)/g, '$1 ')">` and a second field with `oninput="this.value = this.value"`. In the first, type 12 digits and hold Backspace until the field is empty without lifting. In the second, turn on caps lock and type three capitals; type `%=+` from the 123 page; tap two emoji; hold `g` and release for `&`. Before 23 Dec 2026 each of these stopped or fell back to small letters after one key.
 - Check `keyboard-reposition`: type `hello`, tap between `e` and `l`, tap Backspace once: `hllo`.
+- Check `keyboard-backspace`: insert 👨‍👩‍👧‍👦, 🇮🇳 and 👍🏽 from the panel or a paste and press Backspace three times: one goes each time and no part stays behind. Hold Backspace in a synthetic password field and in an incognito tab's address bar until both are empty.
 - Check `keyboard-terminal` in a terminal app: type `ls`, Backspace, Enter, and hold Backspace on a longer line.
 - Check `keyboard-rail`: tap low on the space bar several times and confirm no panel opens; open emoji and clipboard from the left corner, also with the thumb on the screen edge; switch keyboards only on a dedicated device.
 

@@ -344,10 +344,9 @@ class KeyboardController(
             onExternalEdit(start, end)
             return
         }
-        // Fields without typing assistance (Odicto's own fields, number and phone fields) cannot be
-        // read, so their cursor report is the only sign a held backspace's delete landed. Password
-        // and no-learning fields keep their bounded hold.
-        if (!EditorPolicy.typingAssistPermits(editorInfo) && EditorPolicy.manualPermits(editorInfo) &&
+        // Fields without typing assistance (Odicto's own fields, number, phone, password and private fields) are
+        // not read, so their cursor report is the only sign that a held backspace's delete landed.
+        if (!EditorPolicy.typingAssistPermits(editorInfo) &&
             editorSession.acknowledgeBlindDelete(oldStart, oldEnd, start, end)) {
             selectionStart = start
             selectionEnd = end

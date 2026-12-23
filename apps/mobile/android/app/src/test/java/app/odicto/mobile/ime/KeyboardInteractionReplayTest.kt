@@ -158,11 +158,27 @@ class KeyboardInteractionReplayTest {
         }
     }
 
-    @Test fun protectedHoldDoesNotReadAndExhaustsItsBoundedAllowance() {
+    @Test fun protectedHoldGoesOnByCursorReportsAloneAndNeverReads() {
+        val text = android.text.InputType.TYPE_CLASS_TEXT
+        val password = text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val private = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        for ((type, options) in listOf(password to 0, text to private)) DelayedEditorReplayFixture("a long secret of 30 characters").use { f ->
+            f.restart(type, options = options)
+            f.press("Backspace")
+            f.advance(4000)
+            f.release("Backspace")
+            assertEquals("", f.editor.text)
+            assertEquals(0, f.editor.readCount)
+            assertTrue(f.editor.maxPendingDeletes <= 2)
+            assertEquals("one character at a time", 1, f.editor.appliedDeleteSizes.max())
+        }
+    }
+
+    @Test fun protectedHoldInAnAppThatReportsNoCursorStopsByItself() {
         DelayedEditorReplayFixture(paragraph).use { f ->
             f.restart(android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
             f.press("Backspace")
-            f.advance(3000)
+            f.advance(3000, notify = false)
             f.release("Backspace")
             assertEquals(0, f.editor.readCount)
             assertTrue(f.editor.submittedDeletes in 1..2)

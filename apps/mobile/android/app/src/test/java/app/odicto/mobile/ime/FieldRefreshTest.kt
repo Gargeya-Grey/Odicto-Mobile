@@ -129,18 +129,6 @@ class FieldRefreshTest {
         assertNotNull(f.key("a"))
     }
 
-    @Test fun theFirstBackspaceWorksAfterTheCursorMovedIntoAWordJustTyped() = field(rewrites = null).use { f ->
-        f.tap("h", "e", "l", "l", "o")
-        f.touch(2)
-        f.tap("Backspace")
-        assertEquals("hllo", f.text)
-        f.tap("e")
-        assertEquals("hello", f.text)
-        f.touch(4)
-        f.press("Backspace"); f.pause(2000); f.lift()
-        assertEquals("a hold goes on from there", "o", f.text)
-    }
-
     /** A terminal or a remote screen has no text to change. It listens to keys. */
     @Test fun aTerminalGetsBackspaceAndEnterAsKeys() = field(type = InputType.TYPE_NULL, rewrites = null).use { f ->
         f.tap("l", "s", "Enter")

@@ -44,6 +44,15 @@ class TypingAssistTest {
         assertEquals(2, BackspacePace.charCountToDelete(String(Character.toChars(0x1F44D)), 0))
     }
 
+    @Test fun aLetterDeleteTakesAWholeEmojiButOnlyTheLastSignOfAWrittenLetter() {
+        val england = (listOf(0x1F3F4) + "gbeng".map { 0xE0000 + it.code } + 0xE007F).joinToString("") { String(Character.toChars(it)) }
+        for (emoji in listOf("👨‍👩‍👧‍👦", "👍🏽", "🇮🇳", "1️⃣", "❤️", "❤️‍🔥", "🏳️‍🌈", "👩🏽‍💻", "©️", england)) {
+            assertEquals(emoji, emoji.length, BackspacePace.charCountToDelete("a$emoji", 0))
+        }
+        assertEquals("the second flag only", 4, BackspacePace.charCountToDelete("🇮🇳🇺🇸", 0))
+        for (text in listOf("e\u0301", "क्षि", "क्\u200Dष", "நி")) assertEquals(text, 1, BackspacePace.charCountToDelete(text, 0))
+    }
+
     @Test fun aShortHoldWaitsBeforeRepeatingAndWordsArriveSooner() {
         assertEquals(BackspacePace.HOLD_MS, BackspacePace.delayUntil(1))
         assertEquals(BackspacePace.LETTER_INTERVAL_MS, BackspacePace.delayUntil(2))
