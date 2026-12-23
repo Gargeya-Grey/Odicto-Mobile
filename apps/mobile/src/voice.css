@@ -592,10 +592,12 @@ html.theme-fading *::after {
   flex: 1;
   min-width: 0;
 }
+/* With large text the note or chip goes under the title as a whole. */
 .voice-row-titleline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
 }
 .voice-row h3,
 .voice-row label {

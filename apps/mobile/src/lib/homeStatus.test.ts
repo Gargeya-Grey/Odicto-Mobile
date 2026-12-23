@@ -32,30 +32,30 @@ describe('describeHomeStatus', () => {
       button: null,
     });
   });
-  it('asks for one step at a time, in order: keyboard on, keyboard picked, microphone, key', () => {
+  it('asks for one step at a time, in the order of the setup list: microphone, keyboard on, keyboard picked, key', () => {
     expect(
       statusFor({ imeEnabled: false, imeSelected: false, microphone: false }, [
         'Gemini',
       ]),
     ).toEqual({
       tone: 'setup',
+      line: 'Allow the microphone',
+      action: 'microphone',
+      button: 'Allow',
+    });
+    expect(
+      statusFor({ imeEnabled: false, imeSelected: false }, ['Gemini']),
+    ).toEqual({
+      tone: 'setup',
       line: 'Turn on the Odicto keyboard',
       action: 'enable-keyboard',
       button: 'Turn on',
     });
-    expect(
-      statusFor({ imeSelected: false, microphone: false }, ['Gemini']),
-    ).toEqual({
+    expect(statusFor({ imeSelected: false }, ['Gemini'])).toEqual({
       tone: 'setup',
       line: 'Switch to the Odicto keyboard',
       action: 'switch-keyboard',
       button: 'Switch',
-    });
-    expect(statusFor({ microphone: false }, ['Gemini'])).toEqual({
-      tone: 'setup',
-      line: 'Allow the microphone',
-      action: 'microphone',
-      button: 'Allow',
     });
     expect(statusFor({}, ['Gemini'])).toEqual({
       tone: 'setup',

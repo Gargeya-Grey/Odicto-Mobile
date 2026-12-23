@@ -18,19 +18,20 @@ const setup = (
 
 /**
  * The one short line for the Home status row. "Ready" means that a dictation
- * works now, so a missing key counts as much as a missing permission.
+ * works now, so a missing key counts as much as a missing permission. It names
+ * the first open step of the setup list under it (`AndroidOnboarding`).
  */
 export function describeHomeStatus(
   readiness: Readiness | null,
   missingKeys: KeyOwner[] = [],
 ): HomeStatus | null {
   if (!readiness) return null;
+  if (!readiness.microphone)
+    return setup('Allow the microphone', 'microphone', 'Allow');
   if (readiness.keyboard === 'not-enabled')
     return setup('Turn on the Odicto keyboard', 'enable-keyboard', 'Turn on');
   if (readiness.keyboard === 'not-selected')
     return setup('Switch to the Odicto keyboard', 'switch-keyboard', 'Switch');
-  if (!readiness.microphone)
-    return setup('Allow the microphone', 'microphone', 'Allow');
   if (missingKeys.length > 0)
     return setup(addKeysLabel(missingKeys), 'key', 'Add');
   return {
