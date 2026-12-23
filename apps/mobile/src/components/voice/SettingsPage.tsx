@@ -172,6 +172,7 @@ function KeyRow({
   isSet,
   draft,
   hint,
+  onSave,
   onRemove,
 }: {
   label: string;
@@ -181,6 +182,8 @@ function KeyRow({
   isSet: boolean;
   draft: Draft;
   hint: string;
+  /** The same as "Save changes". */
+  onSave: () => void;
   onRemove: () => void;
 }) {
   const value = draft.keys[name];
@@ -273,6 +276,14 @@ function KeyRow({
                   autoCapitalize="none"
                   spellCheck={false}
                   autoFocus
+                  // The keyboard's own Done key: a new user presses it right after the paste.
+                  enterKeyHint="done"
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                    if (value.trim() !== '' && !draft.saving) onSave();
+                  }}
                 />
                 {error && (
                   <p id={errorId} className="voice-key-error" role="alert">
@@ -354,6 +365,7 @@ export function SettingsPage({
   checkingUpdate,
   topic,
   onOpenTopic,
+  onSave,
 }: {
   settings: VoiceSettings | null;
   status: OnboardingStatus | null;
@@ -373,6 +385,8 @@ export function SettingsPage({
   /** The open topic, or null for the list of topics. */
   topic: SettingsTopic | null;
   onOpenTopic: (topic: SettingsTopic) => void;
+  /** The same as "Save changes". */
+  onSave: () => void;
 }) {
   const now = useNow();
   const [modelSearch, setModelSearch] = useState('');
@@ -654,6 +668,7 @@ export function SettingsPage({
               isSet={settings?.geminiKeySet ?? false}
               draft={draft}
               hint="Gemini speech (gemini-transcribe-1) powers Raw and the speech step of AI when Gemini is the speech engine. The same key runs Gemini Live and can provide AI answers and text polish."
+              onSave={onSave}
               onRemove={() => void removeKey('geminiKey')}
             />
             <KeyRow
@@ -663,6 +678,7 @@ export function SettingsPage({
               isSet={settings?.groqKeySet ?? false}
               draft={draft}
               hint="Groq speech (whisper-large-v3) powers Raw and the speech step of AI when Groq is the speech engine."
+              onSave={onSave}
               onRemove={() => void removeKey('groqKey')}
             />
             <KeyRow
@@ -672,6 +688,7 @@ export function SettingsPage({
               isSet={settings?.openrouterKeySet ?? false}
               draft={draft}
               hint="OpenRouter can provide AI answers and text polish."
+              onSave={onSave}
               onRemove={() => void removeKey('openrouterKey')}
             />
             <KeyRow
@@ -681,6 +698,7 @@ export function SettingsPage({
               isSet={settings?.openaiKeySet ?? false}
               draft={draft}
               hint="Save an OpenAI key to choose OpenAI for Live transcription."
+              onSave={onSave}
               onRemove={() => void removeKey('openaiKey')}
             />
           </Group>

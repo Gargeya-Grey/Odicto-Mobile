@@ -1,5 +1,8 @@
 export type ScrollTarget = {
   readonly scrollY: number;
+  /** The visible part of the page. With the keyboard open it slides over a page that does not scroll itself. */
+  readonly visualViewport?:
+    (EventTarget & { readonly offsetTop: number }) | null;
   addEventListener(
     type: 'scroll',
     listener: () => void,
@@ -18,14 +21,21 @@ export function watchPageScrolled(
   callback: (scrolled: boolean) => void,
   target: ScrollTarget = window,
 ): () => void {
+  const view = target.visualViewport;
   let scrolled: boolean | undefined;
   const check = () => {
-    const next = target.scrollY > 0;
+    const next = target.scrollY > 0 || (view?.offsetTop ?? 0) > 0;
     if (next === scrolled) return;
     scrolled = next;
     callback(next);
   };
   check();
   target.addEventListener('scroll', check, { passive: true });
-  return () => target.removeEventListener('scroll', check);
+  view?.addEventListener('scroll', check);
+  view?.addEventListener('resize', check);
+  return () => {
+    target.removeEventListener('scroll', check);
+    view?.removeEventListener('scroll', check);
+    view?.removeEventListener('resize', check);
+  };
 }

@@ -80,6 +80,7 @@ function Harness({
       checkingUpdate={false}
       topic={topic}
       onOpenTopic={noop}
+      onSave={noop}
     />
   );
 }
@@ -159,6 +160,8 @@ describe('Settings topics', () => {
     expect(typed(true)).toMatch(button('Cancel'));
     expect(typed(true)).toMatch(button('Remove saved key'));
     expect(typed(false).match(field)?.[0]).not.toContain('readonly');
+    // The keyboard's own key saves too, so it says Done and not Go.
+    expect(typed(false).match(field)?.[0]).toContain('enterKeyHint="done"');
     expect(typed(false)).not.toMatch(button('Cancel'));
   });
 

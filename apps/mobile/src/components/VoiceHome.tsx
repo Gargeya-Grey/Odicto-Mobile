@@ -9,6 +9,7 @@ import { voice } from '../native/voice';
 import { onboarding } from '../native/onboarding';
 import { appearanceStore } from '../native/appearance';
 import { createHistoryList, NO_HISTORY } from '../lib/historyList';
+import { followKeyboard } from '../lib/keyboardInset';
 import { afterPaint, homeContentReady } from '../lib/launch';
 import { watchPageScrolled } from '../lib/pageScroll';
 import { commitVocabulary } from '../lib/vocabularyHints';
@@ -208,6 +209,21 @@ export function VoiceHome() {
       ),
     [],
   );
+  // The field that is typed in stays in sight above the keyboard, and above the save bar when that comes up.
+  const keepFieldInSight = useCallback(
+    () =>
+      app.current
+        ?.querySelector('.voice-main :is(input, textarea):focus')
+        ?.scrollIntoView({ block: 'nearest' }),
+    [],
+  );
+  useEffect(
+    () => followKeyboard(window, document.documentElement, keepFieldInSight),
+    [keepFieldInSight],
+  );
+  useLayoutEffect(() => {
+    if (showSaveBar) keepFieldInSight();
+  }, [showSaveBar, keepFieldInSight]);
   // The phone asks for Settings (the keyboard's settings key): show the list of topics.
   const showSettings = useCallback(() => {
     if (topics.isOpen()) {
@@ -441,6 +457,7 @@ export function VoiceHome() {
               checkingUpdate={appUpdate.checking}
               topic={topic}
               onOpenTopic={openTopic}
+              onSave={() => void saveChanges()}
             />
           )}
           {page === 'history' && (

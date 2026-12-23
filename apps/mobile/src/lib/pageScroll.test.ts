@@ -34,6 +34,22 @@ describe('watchPageScrolled', () => {
     expect(calls).toEqual([false, true, false, true]);
   });
 
+  it('counts a page that slid up under the open keyboard, which the page itself does not call a scroll', () => {
+    const view = Object.assign(new EventTarget(), { offsetTop: 0 });
+    const calls: boolean[] = [];
+    watchPageScrolled((scrolled) => calls.push(scrolled), {
+      ...page().target,
+      visualViewport: view,
+    });
+    view.offsetTop = 40;
+    view.dispatchEvent(new Event('scroll'));
+    expect(calls).toEqual([false, true]);
+    // The keyboard goes, and the page slides back with it.
+    view.offsetTop = 0;
+    view.dispatchEvent(new Event('resize'));
+    expect(calls).toEqual([false, true, false]);
+  });
+
   it('stops listening after unsubscribe', () => {
     const { target, scrollTo, listeners } = page();
     const calls: boolean[] = [];

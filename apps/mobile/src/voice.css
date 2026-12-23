@@ -989,6 +989,10 @@ html.theme-fading *::after {
 }
 
 /* Inputs, textareas */
+.voice-main :is(input, textarea) {
+  /* Room for the save bar when the page brings the field into sight. */
+  scroll-margin-bottom: calc(var(--v-lift) + 12px);
+}
 .voice-input {
   width: 100%;
   min-width: 0;
@@ -1488,11 +1492,13 @@ textarea.voice-input {
   margin-top: 12px;
 }
 
-/* Floating layers never move the page */
+/* Floating layers never move the page, and sit above the phone's keyboard (lib/keyboardInset). */
 .voice-savebar {
   position: fixed;
   right: 0;
-  bottom: calc(var(--v-tabbar-h) + var(--v-safe-bottom));
+  bottom: calc(
+    var(--v-keyboard, 0px) + var(--v-tabbar-h) + var(--v-safe-bottom)
+  );
   left: 0;
   z-index: 50;
   padding: 8px var(--v-gr) 8px var(--v-gl);
@@ -1524,7 +1530,10 @@ textarea.voice-input {
 .voice-notice {
   position: fixed;
   right: var(--v-gr);
-  bottom: calc(var(--v-tabbar-h) + 12px + var(--v-safe-bottom) + var(--v-lift));
+  bottom: calc(
+    var(--v-keyboard, 0px) + var(--v-tabbar-h) + 12px + var(--v-safe-bottom) +
+      var(--v-lift)
+  );
   left: var(--v-gl);
   z-index: 100;
   display: flex;
@@ -1936,7 +1945,7 @@ textarea.voice-sandbox-input {
 .voice-app::before {
   content: '';
   position: fixed;
-  inset: 0 0 auto 0;
+  inset: var(--v-view-top, 0px) 0 auto 0;
   height: var(--v-safe-top);
   background: color-mix(in srgb, var(--v-canvas) 92%, transparent);
   backdrop-filter: blur(12px);
