@@ -21,7 +21,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppearancePlugin.class);
         super.onCreate(savedInstanceState);
         // Without a bridge there is no page to wait for, only Capacitor's own "no web view" screen.
-        if (getBridge() != null) LaunchCover.show(this);
+        if (getBridge() != null) {
+            LaunchCover.show(this);
+            getBridge().addWebViewListener(new PageRecovery(this));
+        }
         AppearanceApplier.apply(this, getBridge() != null ? getBridge().getWebView() : null);
         // Settings and History each own a web history entry. System back returns through them
         // to Home; only Home lets back close the app. Capacitor does not do this by itself.

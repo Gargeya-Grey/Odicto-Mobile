@@ -1,16 +1,23 @@
 package app.odicto.mobile
 
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.test.core.app.ApplicationProvider
 import app.odicto.mobile.storage.DEFAULT_GEMINI_POLISH_MODEL
 import app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL
 import app.odicto.mobile.storage.DEFAULT_POLISH_MODEL
 import app.odicto.mobile.storage.VoicePreferences
 import app.odicto.mobile.storage.VoiceSettings
+import app.odicto.mobile.storage.dataStore
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +76,45 @@ class VoicePreferencesTest {
         VoicePreferences.observe(flowOf(mutablePreferencesOf()), empty, MutableStateFlow(false))
         assertEquals("", empty.value.model)
         assertEquals("google/gemma-4-26b-a4b-it:free", empty.value.polishModel)
+    }
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    private fun stored() = runBlocking { context.dataStore.data.first() }
+
+    /** Waits until the file holds [value]. */
+    private fun awaitStored(key: Preferences.Key<String>, value: String) = runBlocking {
+        withTimeoutOrNull(5_000) { context.dataStore.data.first { it[key] == value } }
+        assertEquals(value, stored()[key])
+    }
+
+    /** Emoji taps, a new mode and a moved microphone can follow each other faster than the file is written. */
+    @Test fun changesThatFollowEachOtherQuicklyAreAllKeptInOrder() {
+        VoicePreferences.initialize(context)
+        runBlocking { VoicePreferences.save(context, VoiceSettings()) }
+        var typed = ""
+        for (letter in ('a'..'z') + ('A'..'Z')) {
+            VoicePreferences.update(context) { it.copy(systemPrompt = it.systemPrompt + letter) }
+            typed += letter
+            assertEquals("each one shows at once", typed, VoicePreferences.state.value.systemPrompt)
+            Thread.sleep(2)
+        }
+        awaitStored(stringPreferencesKey("voice_system_prompt"), typed)
+    }
+
+    /** What this part of the app last saw can be older than the file. Only the setting that was changed may be written. */
+    @Test fun aChangeNeverBringsBackAnOlderValueOfAnotherSetting() {
+        VoicePreferences.initialize(context)
+        val model = stringPreferencesKey("voice_model")
+        val mode = stringPreferencesKey("voice_mode")
+        repeat(20) { round ->
+            runBlocking { context.dataStore.edit { it[model] = "model-$round" } }
+            val chosen = if (round % 2 == 0) "live" else "ai"
+            VoicePreferences.update(context) { it.copy(mode = chosen) }
+            awaitStored(mode, chosen)
+            assertEquals("model-$round", stored()[model])
+        }
+        runBlocking { VoicePreferences.save(context, VoiceSettings()) }
     }
 
     @Test fun legacyStringSetListsLoadWithoutTypedStringCast() {
