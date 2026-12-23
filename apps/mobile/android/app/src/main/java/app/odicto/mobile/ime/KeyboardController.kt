@@ -324,13 +324,14 @@ class KeyboardController(
     /**
      * Proof for a held Backspace that the field that started again is the one it was pressed in: a delete in the wrong
      * field cannot be taken back. A field that may be read shows it with [text], what is before its cursor now. A
-     * number, a phone number, a password and Odicto's own fields may not be read. There the app must describe the
-     * field in the same words as before.
+     * number, a phone number, a password and Odicto's own fields may not be read. There the app itself must name the
+     * field, with an id and a hint, and both must be the same as before. Android's own text fields do. A web page gives
+     * all its fields one id and no hint, so there the hold ends.
      */
     private fun sameField(info: EditorInfo, text: String?): Boolean {
         if (EditorPolicy.typingAssistPermits(info)) return text != null && editorTail.goesOnIn(text, FORMAT_REACH)
         fun words(of: EditorInfo?) = of?.run { listOf(packageName, fieldId, fieldName, hintText?.toString(), label?.toString(), imeOptions) }
-        return words(info) == words(editorInfo)
+        return info.fieldId > 0 && !info.hintText.isNullOrBlank() && words(info) == words(editorInfo)
     }
 
     fun onFinishInput() {

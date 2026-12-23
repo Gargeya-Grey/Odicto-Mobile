@@ -4,6 +4,7 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import app.odicto.mobile.R
 import app.odicto.mobile.storage.VoicePreferences
 import org.junit.Assert.assertEquals
@@ -68,7 +69,12 @@ class FieldRefreshTest {
         assertEquals("", f.text)
     }
 
-    @Test fun aHeldBackspaceGoesOnThroughAFormattedNumber() = field(type = InputType.TYPE_CLASS_PHONE, rewrites = ::inFours).use { f ->
+    /** Android's own text fields say which one they are and carry their hint. */
+    private fun named(id: Int, hint: String): EditorInfo.() -> Unit = { fieldId = id; hintText = hint }
+
+    @Test fun aHeldBackspaceGoesOnThroughAFormattedNumber() = HostedEditor("", type = InputType.TYPE_CLASS_PHONE, describe = named(7, "Card number")).use { f ->
+        f.rewrites = ::inFours
+        f.openKeyboard()
         f.tap("4", "1", "1", "1", "2", "2", "2", "2", "3")
         assertEquals("4111 2222 3", f.text)
         f.press("Backspace"); f.pause(3000); f.lift()
@@ -137,14 +143,28 @@ class FieldRefreshTest {
         assertEquals("7", f.text)
     }
 
-    /** A number may not be read, so there the app's own words about its field must still be the same. */
-    @Test fun aHeldBackspaceStopsWhenTheAppNamesAnotherNumberField() = HostedEditor("98765", type = InputType.TYPE_CLASS_PHONE,
-        describe = { hintText = "Home" }).use { f ->
-        f.openKeyboard()
-        f.press("Backspace"); f.pause(30)
-        f.replaceText("4321", describe = { hintText = "Work" })
-        f.pause(1500); f.lift()
-        assertEquals("4321", f.text)
+    /** A number may not be read, so there the app itself has to say that it is still the same field. */
+    @Test fun aHeldBackspaceStopsWhenTheAppNamesAnotherNumberField() {
+        for (other in listOf(named(7, "Work phone"), named(8, "Home phone"))) HostedEditor("98765", type = InputType.TYPE_CLASS_PHONE,
+            describe = named(7, "Home phone")).use { f ->
+            f.openKeyboard()
+            f.press("Backspace"); f.pause(30)
+            f.replaceText("4321", describe = other)
+            f.pause(1500); f.lift()
+            assertEquals("4321", f.text)
+        }
+    }
+
+    /** Measured in Chrome's web view on 23 Dec 2026: two number fields of one page have one id, and no hint, label or name. */
+    @Test fun aHeldBackspaceStopsInANumberThatTheAppDoesNotName() {
+        for (type in listOf(InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+            for (words in listOf<EditorInfo.() -> Unit>({ fieldId = 2131230935 }, { hintText = "Phone" })) HostedEditor("98765", type = type, describe = words).use { f ->
+                f.openKeyboard()
+                f.press("Backspace"); f.pause(30)
+                f.replaceText("4321")
+                f.pause(1500); f.lift()
+                assertEquals("4321", f.text)
+            }
     }
 
     /** Two spaces make a full stop, but only after a space that is really there. */
