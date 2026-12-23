@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import {
   edgeIndex,
   indexOfActiveValue,
+  isOffScreen,
   nextTypeaheadBuffer,
   stepIndex,
   typeaheadMatch,
@@ -19,7 +20,7 @@ import {
 import { menuHistory, type MenuEntry } from '../../lib/menuHistory';
 import { Check, ChevronDown } from './icons';
 
-export type SelectOption = { value: string; label: string; disabled?: boolean };
+type SelectOption = { value: string; label: string; disabled?: boolean };
 export type SelectGroup = { label?: string; options: readonly SelectOption[] };
 
 type Place = {
@@ -54,6 +55,11 @@ const printable = (event: KeyboardEvent) =>
  *   TalkBack reads and reaches the options. Focus returns to the trigger on close.
  * - An open menu owns one history entry, so Android back closes the menu and
  *   leaves the page where it is.
+ * - A tap outside closes the menu. Without `search` it closes on the press, and
+ *   the tap still reaches what it landed on. With `search` it closes on the
+ *   click, so a scroll that starts outside leaves it open, and that tap does
+ *   nothing else. A searchable menu also closes once its trigger has scrolled
+ *   off the screen.
  */
 export function Select({
   id,
@@ -305,6 +311,13 @@ export function Select({
     const onScroll = (event: Event) => {
       if (event.target instanceof Node && menu.current?.contains(event.target))
         return;
+      // A menu cannot belong to a picker the user has scrolled away from. Only a
+      // scroll closes it: the phone's keyboard may cover the trigger without one.
+      const rect = hasSearch && trigger.current?.getBoundingClientRect();
+      if (rect && isOffScreen(rect, window.innerHeight)) {
+        closeMenu(false);
+        return;
+      }
       schedule();
     };
     measure();
@@ -318,6 +331,8 @@ export function Select({
       window.removeEventListener('scroll', onScroll, true);
       probe.remove();
     };
+    // closeMenu only touches refs and state setters, so an older copy does the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, host, flat.length, hasSearch, menuStatus]);
 
   // The menu is hidden until measured, and hidden elements cannot take focus.
@@ -345,17 +360,27 @@ export function Select({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchValue]);
 
-  // Searchable pickers stay open while the user scrolls the surrounding page.
   useEffect(() => {
-    if (!open || hasSearch) return;
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (menu.current?.contains(target) || trigger.current?.contains(target))
-        return;
+    if (!open) return;
+    const isOutside = (target: Element) =>
+      !menu.current?.contains(target) &&
+      !trigger.current?.contains(target) &&
+      // A tap on the trigger's own label presses the trigger.
+      target.closest('label')?.control !== trigger.current;
+    // A searchable picker waits for the click: a press that becomes a scroll is not one.
+    const type = hasSearch ? 'click' : 'pointerdown';
+    const outside = (event: Event) => {
+      if (!isOutside(event.target as Element)) return;
+      if (hasSearch) {
+        // The tap only closes the menu. Closing pops a history entry, and what the
+        // tap landed on must not push an entry before that pop arrives.
+        event.preventDefault();
+        event.stopPropagation();
+      }
       closeMenu(false);
     };
-    document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
+    document.addEventListener(type, outside, true);
+    return () => document.removeEventListener(type, outside, true);
   }, [open, hasSearch]);
 
   const style: CSSProperties =

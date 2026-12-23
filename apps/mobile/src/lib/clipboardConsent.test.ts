@@ -39,7 +39,7 @@ describe('describeClipboardSaving', () => {
 describe('CLIPBOARD_CONSENT_TEXT', () => {
   it('states what is kept, where, for how long, and the limits', () => {
     for (const part of [
-      '50 recent items',
+      'last 50 items',
       'only on this phone',
       'not backed up',
       'marked sensitive',

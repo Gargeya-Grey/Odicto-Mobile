@@ -35,4 +35,8 @@ class PreviewExpiryTest {
         val failure = VoiceUi(phase = "error", message = "OpenRouter quota reached", resultId = "")
         assertSame(failure, failure.expireResult("notice"))
     }
+    @Test fun aNoticeOverARetainedResultEndsAndLeavesTheTextForCopy() {
+        val notice = VoiceUi(phase = "notice", mode = "raw", message = "Hold to speak", resultId = "notice", finalText = "Copy me")
+        assertEquals(VoiceUi(mode = "raw", finalText = "Copy me"), notice.expireResult("notice"))
+    }
 }

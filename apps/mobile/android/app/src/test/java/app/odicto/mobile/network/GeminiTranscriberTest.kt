@@ -24,11 +24,14 @@ class GeminiTranscriberTest {
     ) {
         val logs: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val pauses: MutableList<Long> = Collections.synchronizedList(mutableListOf())
-        @Volatile var retries = 0
+        val notices: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val retries get() = notices.size
         lateinit var transcriber: GeminiTranscriber
         init {
             transcriber = GeminiTranscriber(key, languages, vocabulary, api.client, api.client, log = { logs.add(it) },
-                onRetry = { retries++ }, pause = { pauses.add(it); pauseBody(it, transcriber) }, slowAfter = slowAfter)
+                notice = { notices.add(it) }, pause = { pauses.add(it); pauseBody(it, transcriber) }, slowAfter = slowAfter,
+                // A pause takes no time in a test, but the clock of the transcriber still moves by it.
+                now = { System.nanoTime() + synchronized(pauses) { pauses.sum() } * 1_000_000 })
         }
     }
 
@@ -339,6 +342,40 @@ class GeminiTranscriberTest {
         assertEquals(2, r.api.count)
     }
 
+    // ---- no connection ----
+
+    @Test fun withoutAConnectionItKeepsTryingAndTheWordsArriveWhenItIsBack() {
+        val r = rig(*Array<Reply>(8) { Reply.Offline }, speech("out of the lift"))
+        r.transcriber.start(); r.transcriber.append(noisePcm(6400), 6400)
+        assertEquals("out of the lift", r.transcriber.finish())
+        assertEquals(9, r.api.count)
+        assertEquals("No connection. Trying again…", r.notices.last())
+    }
+
+    @Test fun withoutAnyConnectionItGivesUpInsideItsBudgetAndSaysWhy() {
+        val r = rig(Reply.Offline)
+        r.transcriber.start(); r.transcriber.append(noisePcm(6400), 6400)
+        assertEquals("No internet connection. Connect and dictate again.", fails { r.transcriber.finish() }.message)
+        assertTrue("long enough for a lift: ${r.pauses.sum()} ms", r.pauses.sum() >= 18_000)
+        assertTrue("inside the 25 s that the service allows: ${r.pauses.sum()} ms", r.pauses.sum() <= 25_000)
+    }
+
+    @Test fun onlyRequestsThatWereSentCountTowardTheFive() {
+        val r = rig(Reply.Offline, Reply.Offline, Reply.Http(503))
+        r.transcriber.start(); r.transcriber.append(noisePcm(6400), 6400)
+        assertTrue(fails { r.transcriber.finish() }.message!!.contains("overloaded"))
+        assertEquals("two that never left the phone, and five that Gemini refused", 7, r.api.count)
+    }
+
+    @Test fun aMissingConnectionIsSaidWhileTheUserStillSpeaks() {
+        val r = rig(Reply.Offline, speech("Back"))
+        r.transcriber.start(); r.transcriber.append(noisePcm(6400), 6400)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (r.notices.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(2)
+        assertEquals(listOf("No connection yet. Trying again when you finish."), r.notices.toList())
+        assertEquals("Back", r.transcriber.finish())
+    }
+
     @Test fun requestAndKeyErrorsAreNeverRepeated() {
         for (code in intArrayOf(400, 401, 403, 404, 429)) {
             val r = rig(Reply.Http(code, "{\"error\":{\"message\":\"nope\"}}"))
@@ -603,7 +640,7 @@ class GeminiTranscriberTest {
         WireServer(listOf(503 to "{}", 200 to candidates("second connection")), answerBeforeBody = setOf(0)).use { server ->
             val client = okhttp3.OkHttpClient()
             val retries = java.util.concurrent.atomic.AtomicInteger()
-            val transcriber = GeminiTranscriber(key, emptyList(), emptyList(), client, client, url = server.url, onRetry = { retries.incrementAndGet() }, pause = {})
+            val transcriber = GeminiTranscriber(key, emptyList(), emptyList(), client, client, url = server.url, notice = { retries.incrementAndGet() }, pause = {})
             try {
                 transcriber.start()
                 for (i in 0 until 40) { assertTrue(transcriber.append(pcm.copyOfRange(i * 1280, (i + 1) * 1280), 1280)); if (i % 8 == 0) Thread.sleep(3) }

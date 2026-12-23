@@ -95,7 +95,7 @@ class OdictoKeyboardLayoutTest {
         val row = inflate().findViewById<LinearLayout>(R.id.function_row)
         // The panels are in the left corner, the microphone and the switch in the right corner; a gap lies between.
         val descriptions = (0 until row.childCount).mapNotNull { row.getChildAt(it).contentDescription?.toString() }
-        assertEquals(listOf("Emoji", "Clipboard", "Hold to speak. Double tap for voice options.", "Switch to the next keyboard"), descriptions)
+        assertEquals(listOf("Emoji", "Clipboard", "Backspace", "Hold to speak. Double tap for voice options.", "Switch to the next keyboard"), descriptions)
         assertEquals(0, context.resources.getIdentifier("function_layout", "id", context.packageName))
     }
 
@@ -161,7 +161,7 @@ class OdictoKeyboardLayoutTest {
             val (root, controller, voice) = serviceKeyboard(owner.get(), rtl = true)
             controller.setSpellingStatusVisible(true)
             repeat(2) { measure(root) }
-            val mic = childOf(voice) { it.contentDescription?.startsWith("Hold to speak") == true }
+            val mic = childOf(voice) { it.contentDescription?.startsWith("Dictate") == true }
             val slot = root.findViewById<View>(R.id.ime_assistance)
             val toggle = root.findViewById<View>(R.id.ime_keyboard_toggle)
             assertTrue("slot ${slot.left}..${slot.right} covers the mic at ${voice.left + mic.left}", slot.right <= voice.left + mic.left)

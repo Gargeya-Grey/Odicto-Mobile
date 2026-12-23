@@ -14,11 +14,7 @@ import org.robolectric.annotation.LooperMode
 class CursorMovementFeedbackTest {
     private val requests get() = HapticsPreparationTest.CountingVibrator.requests
 
-    @Before fun reset() {
-        HapticsPreparationTest.CountingVibrator.rejectCapability = false
-        HapticsPreparationTest.CountingVibrator.rejectRequest = false
-        requests.clear()
-    }
+    @Before fun reset() = HapticsPreparationTest.CountingVibrator.clear()
 
     @Test fun coalescedMovementAndReversalRequestEachAcceptedGraphemeSynchronously() {
         DelayedEditorReplayFixture("a\uD83D\uDE00e\u0301z").use { f ->

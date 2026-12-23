@@ -6,6 +6,7 @@ import {
   nextTypeaheadBuffer,
   stepIndex,
   typeaheadMatch,
+  isOffScreen,
 } from './listbox';
 
 describe('indexOfActiveValue', () => {
@@ -107,5 +108,14 @@ describe('nextTypeaheadBuffer', () => {
   it('joins quick keys and drops old text', () => {
     expect(nextTypeaheadBuffer('b', 'e', 1100, 1000)).toBe('be');
     expect(nextTypeaheadBuffer('be', 'r', 2000, 1000)).toBe('r');
+  });
+});
+
+describe('isOffScreen', () => {
+  it('is true only once no part of the box is on screen', () => {
+    expect(isOffScreen({ top: -40, bottom: 0 }, 800)).toBe(true);
+    expect(isOffScreen({ top: 800, bottom: 848 }, 800)).toBe(true);
+    expect(isOffScreen({ top: -40, bottom: 8 }, 800)).toBe(false);
+    expect(isOffScreen({ top: 790, bottom: 838 }, 800)).toBe(false);
   });
 });

@@ -33,7 +33,7 @@ export function Switch({
   );
 }
 
-export type SegmentedOption<T extends string | number> = {
+type SegmentedOption<T extends string | number> = {
   value: T;
   label: ReactNode;
   /** Spoken name when the visible label is short, such as "S". */
@@ -75,6 +75,8 @@ export function Segmented<T extends string | number>({
       style={style}
     >
       <span
+        // A new element once a value is known, so it appears in place without sliding.
+        key={index < 0 ? 'unset' : 'set'}
         className="voice-segmented-thumb"
         data-hidden={index < 0 ? 'true' : undefined}
         aria-hidden="true"
@@ -192,7 +194,7 @@ export function Footer({ children }: { children: ReactNode }) {
   return <p className="voice-footer">{children}</p>;
 }
 
-export type RowIds = { id: string; labelId: string; describedBy?: string };
+type RowIds = { id: string; labelId: string; describedBy?: string };
 type Slot = ReactNode | ((ids: RowIds) => ReactNode);
 const fill = (slot: Slot, ids: RowIds) =>
   typeof slot === 'function' ? slot(ids) : slot;
@@ -233,8 +235,10 @@ export function Row({
   const ids: RowIds = {
     id: `${base}-c`,
     labelId: `${base}-l`,
+    // Closed help stays out: TalkBack reads a description even when it is hidden.
     describedBy:
-      [secondaryId, infoId, hintId].filter(Boolean).join(' ') || undefined,
+      [secondaryId, open && infoId, hintId].filter(Boolean).join(' ') ||
+      undefined,
   };
   return (
     <li className="voice-row" data-stacked={below ? 'true' : undefined}>
@@ -277,5 +281,50 @@ export function Row({
         </p>
       )}
     </li>
+  );
+}
+
+/** "Are you sure?" in the place of the button that asked: a danger answer and Cancel. */
+export function ConfirmInPlace({
+  label,
+  question,
+  action,
+  onConfirm,
+  onCancel,
+  disabled,
+  busy,
+}: {
+  /** The spoken name of the group. */
+  label: string;
+  question: ReactNode;
+  action: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  /** The answer cannot run now. */
+  disabled?: boolean;
+  /** Work is under way, so there is nothing left to cancel. */
+  busy?: boolean;
+}) {
+  return (
+    <div className="voice-confirm" role="group" aria-label={label}>
+      <p>{question}</p>
+      <button
+        type="button"
+        className="voice-link"
+        data-tone="danger"
+        disabled={disabled}
+        onClick={onConfirm}
+      >
+        {action}
+      </button>
+      <button
+        type="button"
+        className="voice-link"
+        disabled={busy}
+        onClick={onCancel}
+      >
+        Cancel
+      </button>
+    </div>
   );
 }

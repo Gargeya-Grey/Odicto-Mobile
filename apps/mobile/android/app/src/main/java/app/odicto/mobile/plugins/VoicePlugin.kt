@@ -157,56 +157,80 @@ class VoicePlugin : Plugin() {
         if (call.data.has("liveProvider") && (suppliedLiveProvider !is String || suppliedLiveProvider !in listOf("gemini", "openai"))) {
             call.reject("Choose Gemini or OpenAI for Live"); return
         }
-        val liveProvider = suppliedLiveProvider as? String ?: VoicePreferences.state.value.liveProvider
+        val liveProvider = suppliedLiveProvider as? String
         val suppliedOpenaiModel = call.data.opt("openaiLiveModel")
         if (call.data.has("openaiLiveModel") && (suppliedOpenaiModel !is String || suppliedOpenaiModel !in LiveProvider.openaiModels)) {
             call.reject("Choose a supported OpenAI Live model"); return
         }
-        val openaiLiveModel = suppliedOpenaiModel as? String ?: VoicePreferences.state.value.openaiLiveModel
+        val openaiLiveModel = suppliedOpenaiModel as? String
         val suppliedLanguage = call.data.opt("spokenLanguage")
         if (call.data.has("spokenLanguage") && (suppliedLanguage !is String || !SpokenLanguage.isSupported(suppliedLanguage))) {
             call.reject("Choose a supported spoken language or Automatic"); return
         }
-        val spokenLanguage = suppliedLanguage as? String ?: VoicePreferences.state.value.spokenLanguage
+        val spokenLanguage = suppliedLanguage as? String
         val vocabularyHints = if (call.data.has("vocabularyHints")) {
             VocabularyHints.fromJson(call.data.opt("vocabularyHints")) ?: run {
                 call.reject("Keep vocabulary hints short and use text terms only"); return
             }
-        } else VoicePreferences.state.value.vocabularyHints
-        val prompt = call.getString("systemPrompt") ?: VoicePreferences.state.value.systemPrompt
-        if (prompt.length > app.odicto.mobile.dictation.AiSelection.MAX_PROMPT) { call.reject("System prompt must be at most 8,000 characters"); return }
-        val polishPrompt = call.getString("polishSystemPrompt") ?: VoicePreferences.state.value.polishSystemPrompt
-        if (polishPrompt.length > FieldPolishClient.MAX_PROMPT_LENGTH) { call.reject("Text polish prompt must be at most 8,000 characters"); return }
-        val promptMode = call.getString("systemPromptMode")?.let { app.odicto.mobile.dictation.PromptMode.parseOrNull(it)?.wire ?: run { call.reject("Unsupported prompt mode"); return } } ?: VoicePreferences.state.value.systemPromptMode
-        val polishPromptMode = call.getString("polishSystemPromptMode")?.let { app.odicto.mobile.dictation.PromptMode.parseOrNull(it)?.wire ?: run { call.reject("Unsupported prompt mode"); return } } ?: VoicePreferences.state.value.polishSystemPromptMode
-        val polishProvider = call.getString("polishProvider") ?: VoicePreferences.state.value.polishProvider
-        if (polishProvider !in listOf("gemini", "openrouter")) { call.reject("Unsupported text polish provider"); return }
-        val polishModel = (call.getString("polishModel") ?: if (polishProvider != VoicePreferences.state.value.polishProvider) {
-            if (polishProvider == "gemini") app.odicto.mobile.storage.DEFAULT_GEMINI_POLISH_MODEL else app.odicto.mobile.storage.DEFAULT_POLISH_MODEL
-        } else VoicePreferences.state.value.polishModel).trim()
-        if (polishModel.isBlank() || polishModel.length > 200) { call.reject("Choose a valid text polish model ID"); return }
-        val mode = call.getString("mode") ?: VoicePreferences.state.value.mode
-        val provider = call.getString("provider") ?: VoicePreferences.state.value.provider
-        if (mode !in listOf("raw", "ai", "live") || provider !in listOf("gemini", "openrouter")) { call.reject("Unsupported voice setting"); return }
-        val hinglishOutput = call.data.opt("hinglishOutput") as? Boolean ?: VoicePreferences.state.value.hinglishOutput
-        val speechProvider = call.getString("speechProvider")?.let { app.odicto.mobile.storage.SpeechProvider.forStored(it).ifEmpty { call.reject("Unsupported speech provider"); return } } ?: VoicePreferences.state.value.speechProvider
-        val currentKeys = VoicePreferences.state.value.keys
-        val hapticLevel = (call.getInt("hapticLevel") ?: currentKeys.hapticLevel).coerceIn(0, 3)
-        val keySize = (call.getString("keySize") ?: currentKeys.keySize).takeIf { it in KeySettings.SIZES } ?: currentKeys.keySize
-        val keyFont = (call.getString("keyFont") ?: currentKeys.keyFont).takeIf { it in KeySettings.FONTS } ?: currentKeys.keyFont
-        val suppliedTolerance = (call.data.opt("tapTolerance") as? Number)?.toDouble()
-        val tapTolerance = suppliedTolerance?.takeIf { it.isFinite() && it % 1.0 == 0.0 }
-            ?.coerceIn(0.0, 2.0)?.toInt() ?: currentKeys.tapTolerance.coerceIn(0, 2)
+        } else null
+        val prompt = call.getString("systemPrompt")
+        if (prompt != null && prompt.length > app.odicto.mobile.dictation.AiSelection.MAX_PROMPT) { call.reject("System prompt must be at most 8,000 characters"); return }
+        val polishPrompt = call.getString("polishSystemPrompt")
+        if (polishPrompt != null && polishPrompt.length > FieldPolishClient.MAX_PROMPT_LENGTH) { call.reject("Text polish prompt must be at most 8,000 characters"); return }
+        val promptMode = call.getString("systemPromptMode")?.let { app.odicto.mobile.dictation.PromptMode.parseOrNull(it)?.wire ?: run { call.reject("Unsupported prompt mode"); return } }
+        val polishPromptMode = call.getString("polishSystemPromptMode")?.let { app.odicto.mobile.dictation.PromptMode.parseOrNull(it)?.wire ?: run { call.reject("Unsupported prompt mode"); return } }
+        val polishProvider = call.getString("polishProvider")
+        if (polishProvider != null && polishProvider !in listOf("gemini", "openrouter")) { call.reject("Unsupported text polish provider"); return }
+        val polishModel = call.getString("polishModel")?.trim()
+        if (polishModel != null && (polishModel.isEmpty() || polishModel.length > 200)) { call.reject("Choose a valid text polish model ID"); return }
+        val mode = call.getString("mode")
+        val provider = call.getString("provider")
+        if (mode != null && mode !in listOf("raw", "ai", "live") || provider != null && provider !in listOf("gemini", "openrouter")) { call.reject("Unsupported voice setting"); return }
+        val model = call.getString("model")?.trim()
+        val speechProvider = call.getString("speechProvider")?.let { app.odicto.mobile.storage.SpeechProvider.forStored(it).ifEmpty { call.reject("Unsupported speech provider"); return } }
+        val tapTolerance = (call.data.opt("tapTolerance") as? Number)?.toDouble()?.takeIf { it.isFinite() && it % 1.0 == 0.0 }?.coerceIn(0.0, 2.0)?.toInt()
         val pinned = call.getArray("pinnedEmoji")?.toList<String>()
-            ?: currentKeys.pinnedEmoji
-        val nextKeys = currentKeys.copy(
-            hapticLevel = hapticLevel,
-            keySize = keySize,
-            keyFont = keyFont,
-            tapTolerance = tapTolerance,
-            autocorrectEnabled = call.data.opt("autocorrectEnabled") as? Boolean ?: currentKeys.autocorrectEnabled,
-            glideTypingEnabled = call.data.opt("glideTypingEnabled") as? Boolean ?: currentKeys.glideTypingEnabled,
-            pinnedEmoji = pinned.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(VoicePreferences.MAX_PINNED),
+        fun chosen(now: KeySettings) = now.copy(
+            hapticLevel = (call.getInt("hapticLevel") ?: now.hapticLevel).coerceIn(0, 3),
+            keySize = call.getString("keySize")?.takeIf { it in KeySettings.SIZES } ?: now.keySize,
+            keyFont = call.getString("keyFont")?.takeIf { it in KeySettings.FONTS } ?: now.keyFont,
+            tapTolerance = tapTolerance ?: now.tapTolerance,
+            autocorrectEnabled = call.data.opt("autocorrectEnabled") as? Boolean ?: now.autocorrectEnabled,
+            glideTypingEnabled = call.data.opt("glideTypingEnabled") as? Boolean ?: now.glideTypingEnabled,
+            pinnedEmoji = (pinned ?: now.pinnedEmoji).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(VoicePreferences.MAX_PINNED),
+        )
+        // Only what this call names changes. Everything else stays as it is stored, also when the keyboard changed it just now.
+        fun chosen(now: VoiceSettings) = now.copy(
+            enabled = call.getBoolean("enabled") ?: now.enabled,
+            paused = call.getBoolean("paused") ?: now.paused,
+            mode = mode ?: now.mode,
+            provider = provider ?: now.provider,
+            model = when {
+                (provider ?: now.provider) != "openrouter" -> model ?: now.model
+                model != null -> model.ifBlank { app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL }
+                provider != null && provider != now.provider -> app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL
+                else -> now.model
+            },
+            speechProvider = speechProvider ?: now.speechProvider,
+            liveProvider = liveProvider ?: now.liveProvider,
+            liveModel = LiveProvider.geminiModelForStored(call.getString("liveModel")?.trim() ?: now.liveModel),
+            openaiLiveModel = openaiLiveModel ?: now.openaiLiveModel,
+            vocabularyHints = vocabularyHints ?: now.vocabularyHints,
+            spokenLanguage = spokenLanguage ?: now.spokenLanguage,
+            systemPrompt = prompt ?: now.systemPrompt,
+            systemPromptMode = promptMode ?: now.systemPromptMode,
+            polishProvider = polishProvider ?: now.polishProvider,
+            polishModel = polishModel ?: when (polishProvider) {
+                null, now.polishProvider -> now.polishModel
+                "gemini" -> app.odicto.mobile.storage.DEFAULT_GEMINI_POLISH_MODEL
+                else -> app.odicto.mobile.storage.DEFAULT_POLISH_MODEL
+            },
+            polishSystemPrompt = polishPrompt ?: now.polishSystemPrompt,
+            polishSystemPromptMode = polishPromptMode ?: now.polishSystemPromptMode,
+            haptics = call.getBoolean("haptics") ?: now.haptics,
+            showTextPreview = call.getBoolean("showTextPreview") ?: now.showTextPreview,
+            hinglishOutput = call.data.opt("hinglishOutput") as? Boolean ?: now.hinglishOutput,
+            keys = chosen(now.keys),
         )
         scope.launch {
             try {
@@ -216,13 +240,7 @@ class VoicePlugin : Plugin() {
                         val key = call.getString("${name}Key")
                         if (key != null) { if (key.isBlank()) keys.remove("voice-$name") else keys.put("voice-$name", key.trim()) }
                     }
-                    val requestedModel = call.getString("model")?.trim()
-                    val model = when {
-                        requestedModel != null -> if (provider == "openrouter") requestedModel.ifBlank { app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL } else requestedModel
-                        provider == "openrouter" && provider != VoicePreferences.state.value.provider -> app.odicto.mobile.storage.DEFAULT_OPENROUTER_MODEL
-                        else -> VoicePreferences.state.value.model
-                    }
-                    VoicePreferences.save(context, VoicePreferences.state.value.copy(speechProvider = speechProvider, liveProvider = liveProvider, openaiLiveModel = openaiLiveModel, vocabularyHints = vocabularyHints, spokenLanguage = spokenLanguage, systemPrompt = prompt, systemPromptMode = promptMode, polishProvider = polishProvider, polishModel = polishModel, polishSystemPrompt = polishPrompt, polishSystemPromptMode = polishPromptMode, enabled = call.getBoolean("enabled") ?: VoicePreferences.state.value.enabled, paused = call.getBoolean("paused") ?: VoicePreferences.state.value.paused, keys = nextKeys, mode = mode, provider = provider, model = model, liveModel = LiveProvider.geminiModelForStored(call.getString("liveModel")?.trim() ?: VoicePreferences.state.value.liveModel), haptics = call.getBoolean("haptics") ?: VoicePreferences.state.value.haptics, showTextPreview = call.getBoolean("showTextPreview") ?: VoicePreferences.state.value.showTextPreview, hinglishOutput = hinglishOutput))
+                    VoicePreferences.change(context) { chosen(it) }
                 }
                 VoiceOverlayController.sync(context, scope)
                 call.resolve()
@@ -235,6 +253,20 @@ class VoicePlugin : Plugin() {
             val list = JSArray(); rows.forEach { list.put(JSObject().put("id", it.id).put("text", it.text).put("outcome", it.outcome).put("createdAt", it.createdAt)) }
             call.resolve(JSObject().put("entries", list))
         } catch (_: Exception) { call.reject("Could not read local history") }
+    } }
+    /** Deletes from this phone, the only place where a dictation is kept. */
+    @PluginMethod fun deleteHistory(call: PluginCall) {
+        val id = call.getString("id").orEmpty()
+        if (id.isBlank()) { call.reject("Choose a dictation to delete"); return }
+        forgetHistory(call, id)
+    }
+    @PluginMethod fun clearHistory(call: PluginCall) = forgetHistory(call, null)
+    private fun forgetHistory(call: PluginCall, id: String?) { scope.launch {
+        try {
+            withContext(Dispatchers.IO) { HistoryDatabase.open(context).history().let { if (id == null) it.clear() else it.delete(id) } }
+            VoiceSession.forget(id)
+            call.resolve()
+        } catch (_: Exception) { call.reject("Could not delete from history") }
     } }
     override fun handleOnDestroy() { scope.cancel(); super.handleOnDestroy() }
 

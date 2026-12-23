@@ -23,6 +23,8 @@ const MOTION_OK_QUERY = '(prefers-reduced-motion: no-preference)';
  */
 const REVEAL_EASING = 'cubic-bezier(0.33, 1, 0.68, 1)';
 const REVEAL_MS = 600;
+/** The first circle, about as large as the header's button. */
+const REVEAL_START_PX = 28;
 /** The fade itself lasts 250 ms (voice.css); the class stays a little longer. */
 const FADE_CLASS_MS = 300;
 const FADE_CLASS = 'theme-fading';
@@ -183,10 +185,10 @@ export function applyTheme(
   transition.ready
     .then(() => {
       if (running !== transition) return;
-      reveal = root.animate(
+      const circle = root.animate(
         {
           clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
+            `circle(${REVEAL_START_PX}px at ${x}px ${y}px)`,
             `circle(${radius}px at ${x}px ${y}px)`,
           ],
         },
@@ -195,6 +197,15 @@ export function applyTheme(
           easing: REVEAL_EASING,
           pseudoElement: '::view-transition-new(root)',
         },
+      );
+      reveal = circle;
+      // The first frame paints the whole page in its new colours, which can take a tenth of a second. With its clock
+      // running meanwhile, the circle would jump half-way over the screen.
+      circle.pause();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (reveal === circle) circle.play();
+        }),
       );
     })
     .catch(() => undefined);

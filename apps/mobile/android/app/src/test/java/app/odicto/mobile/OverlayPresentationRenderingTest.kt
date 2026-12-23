@@ -22,7 +22,7 @@ class OverlayPresentationRenderingTest {
     private fun advance(ms: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)) }
     private fun buttons(view: VoiceControlView) = (0 until view.childCount).map { view.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
     private fun reopen(view: VoiceControlView) {
-        val mic = buttons(view).single { it.contentDescription?.contains("Double tap") == true }
+        val mic = buttons(view).single { it.contentDescription?.startsWith("Dictate") == true }
         val node = mic.createAccessibilityNodeInfo()
         val action = node.actionList.single { it.label == "Show voice options" }
         assertTrue(mic.performAccessibilityAction(action.id, null))
@@ -220,7 +220,7 @@ class OverlayPresentationRenderingTest {
     @Test fun theOptionsPillEndsExactlyAtTheMicrophoneAndIsAsTallAsIt() = attached { view, _ ->
         reopen(view)
         val pill = (0 until view.childCount).map { view.getChildAt(it) }.single { it.visibility == View.VISIBLE && it.layoutParams.height == view.dp(56) && it.layoutParams.width > view.dp(200) }
-        val mic = buttons(view).single { it.contentDescription?.contains("Double tap") == true }
+        val mic = buttons(view).single { it.contentDescription?.startsWith("Dictate") == true }
         val pillLp = pill.layoutParams as FrameLayout.LayoutParams
         val micLp = mic.layoutParams as FrameLayout.LayoutParams
         val micCentre = micLp.leftMargin + micLp.width / 2
@@ -244,7 +244,7 @@ class OverlayPresentationRenderingTest {
         val mic = view.detachMic()
         assertNull("the microphone is no longer part of the drawer window", mic.parent)
         reopenDetached(mic)
-        assertTrue(buttons(view).none { it.contentDescription?.contains("Double tap") == true })
+        assertTrue(buttons(view).none { it.contentDescription?.startsWith("Dictate") == true })
         val pill = (0 until view.childCount).map { view.getChildAt(it) }.single { it.visibility == View.VISIBLE && it.layoutParams.width > view.dp(200) }
         val lp = pill.layoutParams as FrameLayout.LayoutParams
         assertEquals("as tall as the microphone", view.dp(OverlayGeometry.MIC_DP), lp.height)

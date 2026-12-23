@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo mark ("turning strokes") in the accent colour of the current day/night palette, 84dp wide in the middle of the
+     288dp area that Android gives a launch screen's icon. Android's launch screen and LaunchCover both draw this file, so the
+     change from one to the other cannot be seen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group android:translateX="102" android:translateY="102" android:scaleX="1.166667" android:scaleY="1.166667">
+        <path android:pathData="M8,51 L8,21" android:strokeColor="@color/odicto_accent" android:strokeWidth="7" android:strokeLineCap="round" />
+        <path android:pathData="M14.71,47.88 L25.29,24.12" android:strokeColor="@color/odicto_accent" android:strokeWidth="7" android:strokeLineCap="round" />
+        <path android:pathData="M23.83,43.36 L40.17,28.64" android:strokeColor="@color/odicto_accent" android:strokeWidth="7" android:strokeLineCap="round" />
+        <path android:pathData="M34.49,39.09 L53.51,32.91" android:strokeColor="@color/odicto_accent" android:strokeWidth="7" android:strokeLineCap="round" />
+        <path android:pathData="M47,36 L65,36" android:strokeColor="@color/odicto_accent" android:strokeWidth="7" android:strokeLineCap="round" />
+    </group>
+</vector>

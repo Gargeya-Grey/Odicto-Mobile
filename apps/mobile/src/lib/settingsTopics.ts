@@ -1,8 +1,7 @@
 import type { OnboardingStatus } from '../native/onboarding';
 import type { UpdateStatus } from '../native/update';
 import type { VoiceSettings } from '../native/voice';
-import { compactModelName } from './engineSummary';
-import { DEFAULT_GEMINI_MODEL } from './geminiModels';
+import { answerModelLabel, compactModelName } from './engineSummary';
 import { normalizeGeminiLiveModel } from './liveTranscription';
 import { missingKeyLine } from './providerKeys';
 import { SPOKEN_LANGUAGE_OPTIONS } from './spokenLanguages';
@@ -49,16 +48,10 @@ export function readEntry(state: unknown): {
 }
 
 /** One quiet line under a topic. `alert` marks a line the user should act on. */
-export type TopicLine = { line: string; alert?: boolean };
+type TopicLine = { line: string; alert?: boolean };
 
-const DEFAULT_OPENROUTER = 'google/gemma-4-26b-a4b-it:free';
 const KEY_SIZE = { small: 'Small', medium: 'Medium', large: 'Large' } as const;
 const THEME = { system: 'System', light: 'Light', dark: 'Dark' } as const;
-
-const answerLine = (provider: string | undefined, model: string | undefined) =>
-  provider === 'openrouter'
-    ? `OpenRouter · ${compactModelName(model || DEFAULT_OPENROUTER)}`
-    : `Gemini · ${compactModelName(model || DEFAULT_GEMINI_MODEL)}`;
 
 function joinNames(names: string[]): string {
   if (names.length < 2) return names.join('');
@@ -138,8 +131,10 @@ export function summarizeTopics({
     keys: missing
       ? { line: missing, alert: true }
       : { line: saved.length ? `${joinNames(saved)} saved` : 'No key saved' },
-    ai: { line: answerLine(settings.provider, settings.model) },
-    polish: { line: answerLine(settings.polishProvider, settings.polishModel) },
+    ai: { line: answerModelLabel(settings.provider, settings.model) },
+    polish: {
+      line: answerModelLabel(settings.polishProvider, settings.polishModel),
+    },
     live: {
       line:
         settings.liveProvider === 'openai'

@@ -83,7 +83,7 @@ public final class TrialInstrumentation extends Instrumentation {
     private void autocorrect(Bundle result, boolean enabled) {
         result.putString("summary", "scenario=" + (enabled ? "autocorrect" : "autocorrectoff") + " hostTextExported=false");
         result.putBoolean("passed", false);
-        locate("Hold to speak. Double tap for voice settings.");
+        locate("Dictate");
         if (!voiceCheck(result, "initialCollapsed", collapsed() && suggestionsHidden())) return;
         tap(locate("Show keyboard")); SystemClock.sleep(400);
         if (!voiceCheck(result, "expanded", awaitDescription("q") && hasStatus("Hide keyboard"))) return;
@@ -245,7 +245,7 @@ public final class TrialInstrumentation extends Instrumentation {
         result.putBoolean("passed", false);
         // Establish the correct active IME first: the original full keyboard must fail the next
         // behavioral assertion, rather than abort while trying to locate a new control.
-        locate("Hold to speak. Double tap for voice settings.");
+        locate("Dictate");
         if (!voiceCheck(result, "initialCollapsed", collapsed())) return;
         if (!voiceCheck(result, "initialFixtureExact", fixtureEquals("seed "))) return;
         tap(locate("Show keyboard"));
@@ -495,7 +495,7 @@ public final class TrialInstrumentation extends Instrumentation {
 
     private List<Rect> chrome() {
         List<Rect> bounds = new ArrayList<>();
-        for (String description : new String[]{"Hide keyboard", "Hold to speak. Double tap for voice settings.", "Polish all text in this field"}) bounds.add(locate(description));
+        for (String description : new String[]{"Hide keyboard", "Dictate", "Polish all text in this field"}) bounds.add(locate(description));
         return bounds;
     }
 

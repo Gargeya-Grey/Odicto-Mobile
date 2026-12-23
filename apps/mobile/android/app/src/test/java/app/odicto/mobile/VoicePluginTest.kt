@@ -3,14 +3,17 @@ package app.odicto.mobile
 import android.content.Context
 import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import app.odicto.mobile.plugins.VoicePlugin
 import app.odicto.mobile.storage.PersonalDictionary
 import app.odicto.mobile.storage.SecureCredentialStore
 import app.odicto.mobile.storage.VoicePreferences
+import app.odicto.mobile.storage.dataStore
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -384,6 +387,23 @@ class VoicePluginTest {
         await(status)
         assertEquals("fixture/custom-model", status.result!!.getString("model"))
         assertEquals(1, status.result!!.getInt("tapTolerance"))
+    }
+
+    /** The keyboard pins an emoji or changes the mode while a save from Settings is on its way. */
+    @Test fun savingOneSettingKeepsWhatTheKeyboardChangedMeanwhile() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        VoicePreferences.initialize(context)
+        val mode = androidx.datastore.preferences.core.stringPreferencesKey("voice_mode")
+        repeat(20) { round ->
+            val chosen = if (round % 2 == 0) "live" else "ai"
+            kotlinx.coroutines.runBlocking { context.dataStore.edit { it[mode] = chosen } }
+            val save = Call(JSObject().put("tapTolerance", round % 3))
+            VoicePlugin().save(save)
+            await(save)
+            val stored = kotlinx.coroutines.runBlocking { context.dataStore.data.first() }
+            assertEquals("round $round", chosen, stored[mode])
+            assertEquals(round % 3, stored[androidx.datastore.preferences.core.intPreferencesKey("voice_tap_tolerance")])
+        }
     }
 
     @Test fun spacingStatusRoundTripPreservesOmittedAndInvalidValues() {

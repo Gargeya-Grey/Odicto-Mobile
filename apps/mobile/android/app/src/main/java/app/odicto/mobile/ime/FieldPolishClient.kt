@@ -2,8 +2,11 @@ package app.odicto.mobile.ime
 
 import app.odicto.mobile.dictation.PromptComposer
 import app.odicto.mobile.dictation.PromptMode
+import app.odicto.mobile.network.DirectVoiceTransport
 import app.odicto.mobile.network.HttpClients
 import app.odicto.mobile.network.ProviderOptions
+import app.odicto.mobile.network.googleRefusesKey
+import app.odicto.mobile.network.said
 import app.odicto.mobile.storage.DEFAULT_POLISH_MODEL
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -90,8 +93,8 @@ class FieldPolishClient(client: OkHttpClient? = null) {
 
     private fun parseResponse(response: Response, provider: String, name: String): FieldPolishResult {
         if (!response.isSuccessful) {
-            val (reason, message) = when (response.code) {
-                401 -> FieldPolishResult.Reason.AUTHENTICATION to "$name rejected the API key. Check your key."
+            val (reason, message) = when (if (googleRefusesKey(response.code, response.said())) 401 else response.code) {
+                401 -> FieldPolishResult.Reason.AUTHENTICATION to DirectVoiceTransport.wrongKey(name)
                 402 -> FieldPolishResult.Reason.PROVIDER to "$name requires payment. Check your provider account."
                 403 -> FieldPolishResult.Reason.PROVIDER to "$name denied access. Check your project, billing, and model availability."
                 404 -> FieldPolishResult.Reason.MODEL_UNAVAILABLE to "$name model not found. Check the model name or availability."

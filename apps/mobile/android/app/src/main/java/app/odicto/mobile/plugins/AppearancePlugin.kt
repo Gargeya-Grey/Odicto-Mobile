@@ -3,6 +3,7 @@ package app.odicto.mobile.plugins
 import app.odicto.mobile.theme.Appearance
 import app.odicto.mobile.theme.AppearanceApplier
 import app.odicto.mobile.theme.AppearanceStore
+import app.odicto.mobile.theme.LaunchCover
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -20,6 +21,17 @@ class AppearancePlugin : Plugin() {
     @PluginMethod fun get(call: PluginCall) {
         AppearanceStore.initialize(context)
         call.resolve(answer())
+    }
+
+    /** The page has painted Home, so the launch picture can go. */
+    @PluginMethod fun contentReady(call: PluginCall) {
+        val host = activity ?: return call.resolve()
+        host.runOnUiThread {
+            LaunchCover.lift(host)
+            // Android's own launch timing ("Fully drawn") then ends where the user sees Home.
+            host.reportFullyDrawn()
+            call.resolve()
+        }
     }
 
     @PluginMethod fun set(call: PluginCall) {

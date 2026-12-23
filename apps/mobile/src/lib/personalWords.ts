@@ -1,7 +1,7 @@
 import type { OdictoVoicePlugin, PersonalWordsResult } from '../native/voice';
 
 /** Shortest and longest words the native PersonalDictionary accepts. */
-export const MIN_PERSONAL_WORD = 2;
+const MIN_PERSONAL_WORD = 2;
 export const MAX_PERSONAL_WORD = 32;
 
 const WORD = /^[A-Za-z]+(?:'[A-Za-z]+)?$/;
@@ -9,7 +9,7 @@ const WORD = /^[A-Za-z]+(?:'[A-Za-z]+)?$/;
 const sameWord = (a: string, b: string) =>
   a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
 
-export type WordCheck = { word: string } | { error: string };
+type WordCheck = { word: string } | { error: string };
 
 /** Checks one typed word before it goes to the device dictionary (matches PersonalDictionary.normalize). */
 export function checkPersonalWord(

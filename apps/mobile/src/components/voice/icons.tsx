@@ -24,11 +24,12 @@ import {
   Settings as SettingsIcon,
   Settings2 as Settings2Icon,
   Sun as SunIcon,
+  Trash2 as Trash2Icon,
   X as XIcon,
 } from 'lucide-react';
 
 /** One line weight for every icon in the Android screens. */
-export const ICON_STROKE = 1.75;
+const ICON_STROKE = 1.75;
 
 function thin(Icon: LucideIcon) {
   function ThinIcon(props: LucideProps) {
@@ -61,4 +62,5 @@ export const Search = thin(SearchIcon);
 export const Settings = thin(SettingsIcon);
 export const Settings2 = thin(Settings2Icon);
 export const Sun = thin(SunIcon);
+export const Trash2 = thin(Trash2Icon);
 export const X = thin(XIcon);

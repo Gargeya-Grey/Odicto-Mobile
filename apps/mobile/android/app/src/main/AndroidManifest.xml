@@ -55,7 +55,7 @@
             android:exported="true"
             tools:targetApi="24"
             android:icon="@drawable/ic_launcher_foreground"
-            android:label="@string/pause_tile_active"
+            android:label="@string/floating_mic_tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             tools:node="merge">
             <intent-filter>

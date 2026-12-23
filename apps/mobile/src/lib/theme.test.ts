@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   APPEARANCE_STORAGE_KEY,
+  applyTheme,
   nextAppearanceFromTheme,
   parseAppearance,
   readStoredAppearance,
@@ -95,5 +96,84 @@ describe('stored appearance', () => {
   it('survives a storage that throws', () => {
     expect(readStoredAppearance(broken)).toBe('system');
     expect(storeAppearance('dark', broken)).toBe(false);
+  });
+});
+
+/**
+ * A phone needs about a tenth of a second to paint the whole page in its new
+ * colours for the first time. A circle whose clock runs meanwhile jumps
+ * half-way over the screen.
+ */
+describe('the circle that shows the new theme', () => {
+  let frames: FrameRequestCallback[];
+  let circles: { running: boolean; from: string; to: string }[];
+  const nextFrame = () => frames.splice(0).forEach((frame) => frame(0));
+  const painted = () => new Promise((done) => setTimeout(done));
+
+  beforeEach(() => {
+    frames = [];
+    circles = [];
+    vi.stubGlobal('window', {
+      innerWidth: 360,
+      innerHeight: 780,
+      matchMedia: () => ({ matches: true }),
+      clearTimeout,
+    });
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
+      frames.push(frame),
+    );
+    vi.stubGlobal('document', {
+      documentElement: {
+        dataset: { theme: 'dark' },
+        classList: { remove: () => undefined },
+        animate: ({ clipPath: [from, to] }: { clipPath: string[] }) => {
+          const circle = { running: true, from: from!, to: to! };
+          circles.push(circle);
+          return {
+            play: () => void (circle.running = true),
+            pause: () => void (circle.running = false),
+            cancel: () => void (circle.running = false),
+          };
+        },
+      },
+      querySelector: () => null,
+      startViewTransition: (update: () => void) => {
+        update();
+        return {
+          ready: Promise.resolve(),
+          finished: new Promise(() => undefined),
+          skipTransition: () => undefined,
+        };
+      },
+    });
+  });
+  afterEach(() => {
+    applyTheme('dark');
+    vi.unstubAllGlobals();
+  });
+
+  it('covers the button at once, and grows when the new colours are painted', async () => {
+    applyTheme('light', { origin: { x: 310, y: 58 }, animate: true });
+    await painted();
+    expect(circles).toEqual([
+      {
+        running: false,
+        from: 'circle(28px at 310px 58px)',
+        to: `circle(${Math.hypot(310, 722)}px at 310px 58px)`,
+      },
+    ]);
+    nextFrame();
+    expect(circles[0]!.running).toBe(false);
+    nextFrame();
+    expect(circles[0]!.running).toBe(true);
+  });
+
+  it('does not come back when the theme is changed again before that', async () => {
+    applyTheme('light', { origin: { x: 310, y: 58 }, animate: true });
+    await painted();
+    applyTheme('dark');
+    nextFrame();
+    nextFrame();
+    expect(circles.map((circle) => circle.running)).toEqual([false]);
   });
 });

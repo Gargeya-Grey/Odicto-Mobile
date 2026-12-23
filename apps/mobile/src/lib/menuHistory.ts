@@ -8,18 +8,19 @@
  * - The system back gesture pops the menu entry. The menu closes and the page
  *   stays; the page never sees that pop.
  * - Opening another menu transfers this entry and closes the previous menu.
- * - When the menu closes itself (choice, toggle, Escape, or an outside tap for
- *   a non-searchable picker), one `history.back()` pops its entry. That pop is
- *   counted and swallowed, so the page does not navigate.
+ * - When the menu closes itself (choice, toggle, Escape, an outside tap, or a
+ *   searchable picker's trigger scrolled off the screen), one `history.back()`
+ *   pops its entry. That pop is counted and swallowed, so the page does not
+ *   navigate.
  */
 
-export type HistoryLike = {
+type HistoryLike = {
   readonly state: unknown;
   pushState(state: unknown, unused: string): void;
   back(): void;
 };
 
-export type PopLike = { readonly state: unknown };
+type PopLike = { readonly state: unknown };
 
 /** True for an entry that an open menu pushed. */
 export function isMenuState(state: unknown): boolean {

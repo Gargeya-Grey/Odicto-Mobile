@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { voice, type HistoryItem } from '../native/voice';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { voice } from '../native/voice';
 import { onboarding } from '../native/onboarding';
+import { appearanceStore } from '../native/appearance';
+import { createHistoryList, NO_HISTORY } from '../lib/historyList';
+import { followKeyboard } from '../lib/keyboardInset';
+import { afterPaint, homeContentReady } from '../lib/launch';
 import { watchPageScrolled } from '../lib/pageScroll';
 import { commitVocabulary } from '../lib/vocabularyHints';
 import { HomePage } from './voice/HomePage';
 import { SettingsPage } from './voice/SettingsPage';
 import { HistoryPage } from './voice/HistoryPage';
 import { menuHandled, menuHistory } from '../lib/menuHistory';
-import { HISTORY_LIMIT } from '../lib/historySearch';
 import {
   readEntry,
   type Page,
@@ -15,7 +24,7 @@ import {
 } from '../lib/settingsTopics';
 import { createTopicHistory } from '../lib/topicHistory';
 import { CircleAlert, History, Home, Info, Settings, X } from './voice/icons';
-import { ThemeToggle } from './voice/ThemeToggle';
+import { AppHeader } from './voice/AppHeader';
 import { useAppearance } from './voice/useAppearance';
 import { useOpenRouterModels } from './voice/useOpenRouterModels';
 import { useSettingsDraft } from './voice/useSettingsDraft';
@@ -72,14 +81,6 @@ function endTyping() {
     field.blur();
 }
 
-/** Settings writes its own titles: the list of topics, and each topic. */
-const PAGE_TEXT = {
-  history: {
-    title: 'History',
-    caption: `Your latest ${HISTORY_LIMIT} recordings. Stored only on this device.`,
-  },
-} as const;
-
 const TABS = [
   { page: 'home', label: 'Home', Icon: Home },
   { page: 'history', label: 'History', Icon: History },
@@ -133,6 +134,7 @@ export function VoiceHome() {
     removeKey,
     saveForm,
     openSettingsRequested,
+    readFailed,
   } = useVoiceSettings();
   const appUpdate = useUpdate(notify);
   const appearance = useAppearance(notify);
@@ -140,16 +142,21 @@ export function VoiceHome() {
   // The open Settings topic; null shows the list of topics.
   const [topic, setTopic] = useState<SettingsTopic | null>(null);
   // The one owner of an open topic's history entry (lib/topicHistory).
-  const [topics] = useState(() =>
-    createTopicHistory(window.history, menuHistory()),
-  );
-  const [entries, setEntries] = useState<HistoryItem[] | null>(null);
+  const [topics] = useState(() => {
+    // Every page sets its own scroll position, so the browser must not restore one.
+    window.history.scrollRestoration = 'manual';
+    return createTopicHistory(window.history, menuHistory());
+  });
+  // Home and History show one copy of the history (lib/historyList).
+  const [history, setHistory] = useState(NO_HISTORY);
+  const [historyList] = useState(() => createHistoryList(voice, setHistory));
   const draft = useSettingsDraft(settings, saveForm);
   const { models, loading: loadingModels } = useOpenRouterModels(
     page === 'settings',
     settings?.openrouterKeySet ?? false,
   );
-  const showSaveBar = page === 'settings' && draft.dirty;
+  // On every page: unsaved edits are easy to lose once their page is out of sight.
+  const showSaveBar = draft.dirty;
   const app = useRef<HTMLDivElement>(null);
   // What is on screen when a save answers: testing a key takes a moment, and the user can move on.
   const shown = useRef({ page, topic });
@@ -157,7 +164,44 @@ export function VoiceHome() {
     shown.current = { page, topic };
   }, [page, topic]);
 
-  // The light status-bar scrim fades in once the page scrolls under it (voice.css).
+  // Read when Home or History opens, and again when the app comes back to the front.
+  useEffect(() => {
+    if (page !== 'settings') void historyList.load();
+  }, [page, historyList]);
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === 'visible') void historyList.load();
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      historyList.cancel();
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [historyList]);
+
+  // The launch screen stays until the first real Home content is painted. Until then
+  // nothing transitions, so a switch does not slide into place in front of the user.
+  const contentReady = homeContentReady({
+    settings,
+    settingsFailed: readFailed.settings,
+    status: onboardingStatus,
+    statusFailed: readFailed.status,
+    statusExpected: onboarding.supported,
+    updateKnown: appUpdate.known,
+  });
+  const [launched, setLaunched] = useState(false);
+  useEffect(() => {
+    if (!contentReady || launched) return;
+    return afterPaint(() => {
+      setLaunched(true);
+      if (appearanceStore.supported) void appearanceStore.contentReady();
+    });
+  }, [contentReady, launched]);
+  // The launch screen hands over to the first page, so only later pages make an entrance.
+  const [firstPage, setFirstPage] = useState(true);
+  if (firstPage && page !== 'home') setFirstPage(false);
+
+  // The status-bar scrim fades in once the page scrolls under it (voice.css).
   useEffect(
     () =>
       watchPageScrolled((scrolled) =>
@@ -165,6 +209,21 @@ export function VoiceHome() {
       ),
     [],
   );
+  // The field that is typed in stays in sight above the keyboard, and above the save bar when that comes up.
+  const keepFieldInSight = useCallback(
+    () =>
+      app.current
+        ?.querySelector('.voice-main :is(input, textarea):focus')
+        ?.scrollIntoView({ block: 'nearest' }),
+    [],
+  );
+  useEffect(
+    () => followKeyboard(window, document.documentElement, keepFieldInSight),
+    [keepFieldInSight],
+  );
+  useLayoutEffect(() => {
+    if (showSaveBar) keepFieldInSight();
+  }, [showSaveBar, keepFieldInSight]);
   // The phone asks for Settings (the keyboard's settings key): show the list of topics.
   const showSettings = useCallback(() => {
     if (topics.isOpen()) {
@@ -185,25 +244,28 @@ export function VoiceHome() {
     window.addEventListener('odicto-settings', open);
     return () => window.removeEventListener('odicto-settings', open);
   }, [refresh, showSettings]);
-  useEffect(() => {
+  // Where the list of topics was left, so Back returns to the same place and row.
+  const listPlace = useRef<{ topic: SettingsTopic; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = listPlace.current;
+    if (page !== 'settings' || topic === null) listPlace.current = null;
+    if (page === 'settings' && topic === null && place) {
+      window.scrollTo(0, place.y);
+      document
+        .querySelector<HTMLElement>(`[data-topic="${place.topic}"]`)
+        ?.focus({ preventScroll: true });
+      return;
+    }
     window.scrollTo(0, 0);
   }, [page, topic]);
 
   const navigate = useCallback(
-    async (next: Page) => {
+    (next: Page) => {
       setPage(next);
       clearNotice();
       tap();
-      if (next === 'history') {
-        try {
-          setEntries((await voice.history()).entries);
-        } catch {
-          setEntries((current) => current ?? []);
-          notify('Could not load local history.', 'error');
-        }
-      }
     },
-    [clearNotice, notify],
+    [clearNotice],
   );
 
   // Android back returns to Home: each inner page owns one history entry, and MainActivity
@@ -218,29 +280,35 @@ export function VoiceHome() {
       if (next === 'home') {
         if (readEntry(window.history.state).page !== 'home')
           window.history.back();
-        else void navigate('home');
+        else navigate('home');
         return;
       }
       enterHistory(next);
-      void navigate(next);
+      navigate(next);
     },
     [navigate, topics],
   );
   const openTopic = useCallback(
     (next: SettingsTopic) => {
+      if (shown.current.page === 'settings' && shown.current.topic === null)
+        listPlace.current = { topic: next, y: window.scrollY };
       topics.open(next);
       setTopic(next);
       tap();
     },
     [topics],
   );
-  // From Home straight to the API keys. The list keeps its own entry, so Back goes there first.
-  const openKeys = useCallback(() => {
-    enterHistory('settings');
-    setPage('settings');
-    clearNotice();
-    openTopic('keys');
-  }, [clearNotice, openTopic]);
+  // From anywhere to one topic. The list keeps its own entry, so Back goes there first.
+  const showTopic = useCallback(
+    (next: SettingsTopic) => {
+      if (shown.current.page !== 'settings') {
+        enterHistory('settings');
+        setPage('settings');
+      }
+      openTopic(next);
+    },
+    [openTopic],
+  );
   // An open Select menu owns a history entry of its own (lib/menuHistory). Its pops, and any
   // entry marked `menu`, only close the menu; they never change the page.
   useEffect(() => {
@@ -253,15 +321,14 @@ export function VoiceHome() {
         go(entry.then);
         return;
       }
-      void navigate(entry.page);
+      navigate(entry.page);
     };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, [go, navigate, topics]);
 
-  const togglePause = () => void update({ paused: !settings?.paused });
-  const toggleOverlay = async () => {
-    if (settings?.enabled) {
+  const toggleOverlay = async (on: boolean) => {
+    if (!on) {
       void update({ enabled: false });
       return;
     }
@@ -289,76 +356,76 @@ export function VoiceHome() {
     () => notify('Could not copy. Try again.', 'error'),
     [notify],
   );
+  const reportDelete = useCallback(
+    async (deleting: Promise<boolean>) => {
+      tap();
+      // An earlier "Could not delete" must not sit over the answer to this attempt.
+      clearNotice();
+      const done = await deleting;
+      if (!done) notify('Could not delete. Try again.', 'error');
+      return done;
+    },
+    [notify, clearNotice],
+  );
   const saveChanges = async () => {
+    const from = shown.current.page;
     const vocabulary = commitVocabulary(draft.vocabulary);
     if (vocabulary.error) {
       notify(vocabulary.error, 'error');
       // The vocabulary field is in the Speech topic.
-      if (topic !== 'speech') openTopic('speech');
+      if (topic !== 'speech') showTopic('speech');
       return;
     }
     const outcome = await draft.save();
     if (outcome === 'saved') void refresh();
     if (outcome !== 'key-refused') return;
-    // The refused key is marked at its field in the API keys topic.
-    if (shown.current.page !== 'settings')
+    // The refused key is marked at its field in the API keys topic. A user who moved on
+    // during the test is told instead of being pulled back.
+    const now = shown.current;
+    if (now.page !== from && now.page !== 'settings')
       notify(
         'A key did not work, so nothing was saved. See Settings.',
         'error',
       );
-    else if (shown.current.topic !== 'keys') openTopic('keys');
+    else if (now.topic !== 'keys') showTopic('keys');
   };
 
-  const text = page === 'history' ? PAGE_TEXT.history : null;
   return (
     <div
       className="voice-app"
       ref={app}
       data-savebar={showSaveBar ? 'true' : undefined}
+      data-launching={launched ? undefined : 'true'}
     >
-      <header className="voice-header">
-        {page === 'home' ? (
-          <h1 className="voice-brand">
-            <span className="voice-brand-mark" aria-hidden="true" />
-            odicto
-            <span className="voice-brand-dot">.</span>
-          </h1>
-        ) : (
-          <p className="voice-brand" data-size="small">
-            <span className="voice-brand-mark" aria-hidden="true" />
-            odicto
-            <span className="voice-brand-dot">.</span>
-          </p>
-        )}
-        <div className="voice-header-actions">
-          <ThemeToggle
-            theme={appearance.theme}
-            onToggle={(origin) => {
-              tap();
-              void appearance.toggle(origin);
-            }}
-          />
-        </div>
-      </header>
+      <AppHeader
+        page={page}
+        topic={topic}
+        theme={appearance.theme}
+        onBack={() => topics.leave()}
+        onToggleTheme={(origin) => {
+          tap();
+          void appearance.toggle(origin);
+        }}
+      />
       <main className="voice-main" data-page={page}>
-        <div className="voice-page" key={page}>
-          {text && (
-            <div className="voice-page-title">
-              <h1>{text.title}</h1>
-              <p>{text.caption}</p>
-            </div>
-          )}
+        <div
+          className="voice-page"
+          key={page}
+          data-first={firstPage ? 'true' : undefined}
+        >
           {page === 'home' && (
             <HomePage
               settings={settings}
               status={onboardingStatus}
+              history={history}
               onSetMode={(mode) => void update({ mode })}
-              onToggleOverlay={() => void toggleOverlay()}
-              onTogglePause={togglePause}
+              onToggleOverlay={(on) => void toggleOverlay(on)}
               onRefreshStatus={refreshOnboarding}
               onOpenHistory={() => go('history')}
-              onOpenSettings={() => go('settings')}
-              onOpenKeys={openKeys}
+              onOpenTopic={(next) => {
+                clearNotice();
+                showTopic(next);
+              }}
               onCopied={tap}
               onCopyFailed={copyFailed}
               appUpdate={appUpdate.status}
@@ -390,12 +457,15 @@ export function VoiceHome() {
               checkingUpdate={appUpdate.checking}
               topic={topic}
               onOpenTopic={openTopic}
-              onBack={() => topics.leave()}
+              onSave={() => void saveChanges()}
             />
           )}
           {page === 'history' && (
             <HistoryPage
-              entries={entries}
+              history={history}
+              onRetry={() => void historyList.load()}
+              onDelete={(id) => reportDelete(historyList.remove(id))}
+              onClear={() => reportDelete(historyList.clear())}
               onCopied={tap}
               onCopyFailed={copyFailed}
               onGoHome={() => go('home')}

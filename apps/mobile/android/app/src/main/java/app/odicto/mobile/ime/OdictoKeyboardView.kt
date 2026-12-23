@@ -11,6 +11,7 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import app.odicto.mobile.BuildConfig
 import app.odicto.mobile.R
@@ -19,6 +20,8 @@ import app.odicto.mobile.storage.VoicePreferences
 import kotlin.math.abs
 import kotlin.math.min
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
 /**
  * The Odicto key grid, built in code rather than from a platform `Keyboard` XML resource.
@@ -98,6 +101,9 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     /** The owner says the next letter will be a capital (sentence start). Shown like a one-shot shift. */
     private var autoShift = false
     private var lockOnNextTap = false
+    /** The finger that rests on Shift, or -1. Every letter typed beside it is a capital. */
+    private var shiftId = -1
+    private var shiftUsed = false
     private var onAutoShiftRefused: (() -> Unit)? = null
     private var lastShiftTap = 0L
     /** Drawn in [dispatchDraw] so the letter is visible on every row, including the top one. */
@@ -241,6 +247,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         resetGlide()
         releaseActive()
         clearSecondary()
+        releaseBackspace()
         primaryId = -1
     }
 
@@ -340,12 +347,22 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     fun currentShift(): Boolean = activePage == Page.LETTERS && upperCase()
 
-    private fun upperCase(): Boolean = capsLocked || oneShot || autoShift
+    private fun upperCase(): Boolean = capsLocked || oneShot || autoShift || shiftId != -1
 
     private fun consumeOneShot() {
         lockOnNextTap = false
+        if (shiftId != -1) { shiftUsed = true; return }
         if (!oneShot || capsLocked) return
         oneShot = false
+        relabel()
+    }
+
+    /** A Shift that was held for the letters typed meanwhile ends with them. Only tapped, it stays for the next one. */
+    private fun releaseShift(ownerId: Int) {
+        if (ownerId == -1 || shiftId != ownerId) return
+        shiftId = -1
+        if (shiftUsed) oneShot = false
+        shiftUsed = false
         relabel()
     }
 
@@ -568,6 +585,14 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         onBackspaceReleased?.invoke()
     }
 
+    /** Backspace held on a control beside the keys: one character now, and more until [releaseBackspace]. */
+    fun holdBackspace() {
+        press(backspaceSpec(0))
+        startRepeat(OUTSIDE_THE_KEYS)
+    }
+
+    fun releaseBackspace() = releaseRepeat(OUTSIDE_THE_KEYS)
+
     private fun backspaceSpec(ordinal: Int) = KeySpec(
         Key.BACKSPACE, "", "", BACKSPACE_WEIGHT, R.drawable.odicto_ic_backspace, repeatOrdinal = ordinal,
     )
@@ -599,12 +624,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
                 val cap = line.getChildAt(keyIndex) as? KeyCap ?: continue
                 val shifted = upperCase() && activePage == Page.LETTERS
                 cap.applyShift(shifted)
-                if (cap.spec.key == Key.SHIFT) cap.setArmed(shifted && !capsLocked)
-                cap.setAccent(when (cap.spec.key) {
-                    Key.SHIFT -> capsLocked
-                    Key.ENTER -> emphasizeEnter()
-                    else -> false
-                })
+                if (cap.spec.key == Key.SHIFT) cap.setShift(next = shifted && !capsLocked, locked = capsLocked)
+                else cap.setAccent(cap.spec.key == Key.ENTER && emphasizeEnter())
             }
         }
     }
@@ -752,6 +773,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             }
             KeyLatencyProbe.hit(touchAtNanos, android.os.SystemClock.elapsedRealtimeNanos())
         }
+        if (cell.spec.key == Key.SHIFT) shiftId = if (primary) primaryId else secondaryId
         if (!primary) {
             secondaryCell = cell
             cell.cap.setPressedVisual(true)
@@ -1065,6 +1087,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         secondaryCell = null
         if (cell?.cap !== activeCell?.cap) cell?.cap?.setPressedVisual(false)
         releaseRepeat(secondaryId)
+        releaseShift(secondaryId)
         secondaryId = -1
     }
 
@@ -1154,7 +1177,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         onKey.onKey(KeySpec(Key.CHARACTER, chosen, chosen, 1f))
     }
 
-    private fun abandonPunctuation() {
+    internal fun abandonPunctuation() {
         punctual = null
         clearPunctualShow()
     }
@@ -1316,6 +1339,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         activeCell = null
         if (cell?.cap !== secondaryCell?.cap) cell?.cap?.setPressedVisual(false)
         releaseRepeat(primaryId)
+        releaseShift(primaryId)
     }
 
     private fun gapPx(): Int = (keyGapDp() * density).toInt().coerceAtLeast(1)
@@ -1344,38 +1368,29 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             splitGap = gap + remainder % 2
             rebuild(activePage)
         }
-        if (quick) {
-            val row = getChildAt(0)
-            if (row != null && row.layoutParams.height != quickRowPx()) {
-                cancelTouch()
-                row.layoutParams = row.layoutParams.apply { height = quickRowPx() }
-            }
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            if (geometryHeight != measuredHeight) {
-                cancelTouch()
-                geometryHeight = measuredHeight
-            }
-            return
-        }
-        val naturalHeight = if (activePage.isNumpad) rowHeightPx * NUMPAD_ROW_SCALE * childCount
-            else rowHeightPx * (childCount - 1 + SPACE_ROW_SCALE)
-        val heightLimit = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) naturalHeight
-            else (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0).toFloat()
-        val scale = min(1f, heightLimit / naturalHeight.coerceAtLeast(1f))
-        for (index in 0 until childCount) {
+        val limit = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+            else (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+        rowHeights(limit).forEachIndexed { index, rowHeight ->
             val row = getChildAt(index)
-            val factor = if (activePage.isNumpad) NUMPAD_ROW_SCALE else if (index == childCount - 1) SPACE_ROW_SCALE else 1f
-            val rowHeight = (rowHeightPx * factor * scale).toInt()
-            if (row.layoutParams.height != rowHeight) {
-                cancelTouch()
-                row.layoutParams = row.layoutParams.apply { height = rowHeight }
-            }
+            if (row.layoutParams.height != rowHeight) row.layoutParams = row.layoutParams.apply { height = rowHeight }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (geometryHeight != measuredHeight) {
-            cancelTouch()
-            geometryHeight = measuredHeight
-        }
+    }
+
+    /**
+     * The height of every row within [limit] pixels. A window measures its keyboard several times for one layout,
+     * each time with what the pass before gave, so the same rows must come out again: they add up in whole pixels,
+     * and the spacebar takes what is left over when they do not fit.
+     */
+    private fun rowHeights(limit: Int): List<Int> {
+        if (quick) return List(childCount) { quickRowPx() }
+        val above = childCount - 1
+        val numpad = activePage.isNumpad
+        val row = if (numpad) (rowHeightPx * NUMPAD_ROW_SCALE).toInt() else rowHeightPx
+        val last = if (numpad) row else (rowHeightPx * SPACE_ROW_SCALE).toInt()
+        if (row * above + last <= limit) return List(childCount) { if (it == above) last else row }
+        val tight = (limit / (above + if (numpad) 1f else SPACE_ROW_SCALE)).toInt()
+        return List(childCount) { if (it == above && !numpad) limit - tight * above else tight }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -1397,6 +1412,11 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
      * row, so the row's own offset is added to put every rectangle in the grid's coordinate space.
      */
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        // Only the size that is really laid out counts: a measuring pass on the way to it moves no key.
+        if (geometryHeight != bottom - top) {
+            cancelTouch()
+            geometryHeight = bottom - top
+        }
         super.onLayout(changed, left, top, right, bottom)
         // Fewer keys on the bottom row means less margin, so the same weight draws wider than
         // backspace. Pin enter to backspace's width and give the difference to the spacebar.
@@ -1556,6 +1576,18 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             isFocusable = true
             contentDescription = spec.label
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            describeShift()
+        }
+
+        /** A screen reader may then type when the finger lifts, as it does on other keyboards. */
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            AccessibilityNodeInfoCompat.wrap(info).isTextEntryKey = true
+        }
+
+        /** What a screen reader says after the name of the Shift key. */
+        private fun describeShift() {
+            if (spec.key == Key.SHIFT) ViewCompat.setStateDescription(this, if (accent) "Caps lock" else if (armed) "On" else "Off")
         }
 
         /**
@@ -1589,10 +1621,12 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             invalidate()
         }
 
-        /** Shift is on for the next letter only, by a tap or by the keyboard at a sentence start. */
-        fun setArmed(on: Boolean) {
-            if (armed == on) return
-            armed = on
+        /** Shift is on for the [next] letter only (by a tap, or by the keyboard at a sentence start), or [locked]. */
+        fun setShift(next: Boolean, locked: Boolean) {
+            if (armed == next && accent == locked) return
+            armed = next
+            accent = locked
+            describeShift()
             invalidate()
         }
 
@@ -1922,6 +1956,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private const val SPACE_WEIGHT = 6.13f
         /** The bottom row is the letter-key height times 1.2. Q and the spacebar share that rule. */
         private const val SPACE_ROW_SCALE = 1.2f
+        /** The owner of a repeat that no finger on the keys holds. A pointer id is never negative. */
+        private const val OUTSIDE_THE_KEYS = -2
         private const val NUMPAD_ROW_SCALE = 1.3f
 
         private fun numpadLayout(page: Page): List<List<KeySpec>> {

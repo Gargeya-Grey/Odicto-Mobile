@@ -32,6 +32,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     // Keyboard fails closed until the owning IME supplies its tap-time editor guard.
     var keyboardCopyAllowed: () -> Boolean = { false }
     var keyboardNotice: (String) -> Unit = {}
+    /** Why voice does nothing in the field in use. The owning IME knows the field. */
+    var keyboardRefusal: () -> String = { "Voice is off in this field" }
     var dragStart: (() -> Unit)? = null
     /** Total finger travel in px since the touch went down, not a step: the owner places the microphone from it directly. */
     var drag: ((Float, Float) -> Unit)? = null
@@ -66,6 +68,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private var held = false
     private var moving = false
     private var downX = 0f; private var downY = 0f
+    /** The finger that pressed the microphone. A palm or a second finger that lands on it changes nothing. */
+    private var finger = MotionEvent.INVALID_POINTER_ID
     private val tapSequence = VoiceGestureTiming()
     private var target = ""
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -97,7 +101,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private fun cardText(sp: Float) = sp * density * cardScale
     private val status = TextView(context).apply { setTextColor(accentInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(12f)); typeface = if (keyboard) OdictoKeyboardView.typefaceFor(context) else MEDIUM; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     private val preview = TextView(context).apply { setTextColor(strongInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(15f)); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(5), 0, 0) }
-    private val mic = Icon(context, "mic", "Hold to speak. Double tap for options.")
+    private val mic = Icon(context, "mic", "Dictate")
     private var micDetached = false
     private var micFade: ValueAnimator? = null
     private var lastOptionsShown = false
@@ -139,17 +143,27 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private var indicatorIndex = -1
     private val beginHold = Runnable {
         if (moving || ui.busy) return@Runnable
+        // No tick here: the phone ticks when the microphone is live, so nobody speaks into a microphone that is still opening.
+        if (hasField()) { held = true; tapSequence.reset(); VoiceSession.start(context) } else explainNoField()
+        render(VoiceSession.state.value)
+    }
+    /** One short tap starts nothing, so once no second tap can follow it says what does. */
+    private val tapHint = Runnable {
+        if (ui.busy) return@Runnable
+        if (!hasField()) explainNoField()
+        else if (keyboard) keyboardNotice("Hold to speak · Slide left to lock")
+        else VoiceSession.notice("Hold to speak. Slide to the lock to keep talking hands-free.")
+        render(VoiceSession.state.value)
+    }
+    private fun hasField(): Boolean {
         // A restarted process can miss the focus event that opens the session, so resolve it on demand.
         if (DictationCoordinator.activeEditorSession == null) DictationCoordinator.refreshTarget()
-        if (DictationCoordinator.activeEditorSession != null) {
-            held = true; tapSequence.reset(); VoiceSession.start(context); feedback(HapticFeedbackConstants.CLOCK_TICK); render(VoiceSession.state.value)
-        } else {
-            // The control stays on screen but disabled outside supported fields; say why rather than
-            // leaving the user with a microphone that silently ignores the press.
-            if (keyboard) keyboardNotice("Voice unavailable in this field")
-            else VoiceSession.notice("Voice types through the Odicto keyboard. Tap a text field and switch to it to dictate here.")
-            render(VoiceSession.state.value)
-        }
+        return DictationCoordinator.activeEditorSession != null
+    }
+    /** The control stays on screen outside supported fields. A microphone that silently ignores a press looks broken. */
+    private fun explainNoField() {
+        if (keyboard) keyboardNotice(keyboardRefusal())
+        else VoiceSession.notice("Voice types through the Odicto keyboard. Tap a text field and switch to it to dictate here.")
     }
     init {
         if (!keyboard) OverlayPresentation.start(OverlayPresentation.recommendedTimeout(context))
@@ -164,12 +178,15 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         mic.setOnClickListener {
             if (keyboard && compactKeyboard && ui.busy && !ui.active) VoiceSession.cancel(context)
             else if (ui.active) VoiceSession.finish(context)
-            else if (!ui.busy) VoiceSession.start(context, true)
+            else if (!ui.busy) { if (hasField()) VoiceSession.start(context, true) else explainNoField() }
         }
         val optionsAction = View.generateViewId()
         mic.accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
+                // A screen reader's double tap is a click, not a hold: it says what that click does.
+                if (ui.active || !ui.busy) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, if (ui.active) "finish" else "start hands-free"))
                 if (!ui.busy) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(optionsAction, "Show voice options"))
             }
             override fun performAccessibilityAction(host: View, action: Int, arguments: android.os.Bundle?): Boolean {
@@ -268,6 +285,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     fun render(value: VoiceUi) {
         val previous = ui
         ui = value
+        // Nobody touches the phone while they speak hands-free, and a screen that times out ends the recording.
+        keepScreenOn = value.active
         if (keyboard) { renderKeyboard(value, previous); return }
         lock.listeningOnLock = value.phase == "recording" && !value.locked
         lock.level = if (lock.listeningOnLock) value.level else 0f
@@ -277,9 +296,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         removeCallbacks(collapseTimer)
         if (isAttachedToWindow) OverlayPresentation.remaining()?.let { postDelayed(collapseTimer, it.coerceAtLeast(1)) }
         val showPreview = VoicePreferences.state.value.showTextPreview
-        val explained = value.phase == "error" || value.phase == "notice"
+        // During a recording a message is always a warning, such as a microphone that gives no sound.
+        val explained = value.phase == "error" || value.phase == "notice" || (value.phase == "recording" && value.message.isNotBlank())
         val retained = value.finalText.isNotBlank() || value.interim.isNotBlank()
-        val hasMessage = (value.busy && value.mode != "live") || terminalVisible || (expanded && (retained || explained))
+        val hasMessage = (value.busy && (value.mode != "live" || explained)) || terminalVisible || (expanded && (retained || explained))
         val compactStatus = hasMessage && !showPreview && !explained && !expanded
         // An explanation must stay readable even with the transcript preview turned off, or the user only
         // sees a red X with no reason attached.
@@ -308,12 +328,12 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         val hasPanelSpace = overlayHeightDp >= panelHeightWanted + extra
         val placementKey = if (expanded || hasMessage || value.busy) "${micLeftDp.toInt()}/${screenWidthDp.toInt()}" else "-"
         placementMatters = placementKey != "-"
-        val signature = "${value.phase}:${value.locked}:${value.mode}:$expanded:$hasMessage:$retained:$side:$compactKeyboard:${DictationCoordinator.activeEditorSession}:${VoicePreferences.state.value.mode}:$showPreview:$shortWindow:$hasPanelSpace:$placementKey"
+        val signature = "${value.phase}:${value.locked}:${value.mode}:$expanded:$hasMessage:$retained:$side:$compactKeyboard:${DictationCoordinator.activeEditorSession}:${VoicePreferences.state.value.mode}:$showPreview:$explained:$shortWindow:$hasPanelSpace:$placementKey"
         if (lastLayout == signature) {
             if (!compactKeyboard && hasPanelSpace && showPreview && hasMessage && (value.finalText != previous.finalText || value.interim != previous.interim)) updatePreview(value)
-            if (!value.active && value.message != previous.message) {
-                status.text = statusLine(value, explained, showPreview)
-                if (!compactKeyboard && hasPanelSpace && showPreview && hasMessage) updatePreview(value)
+            if (value.message != previous.message) {
+                status.text = caption(value, compactStatus, explained, showPreview)
+                if (!value.active && !compactKeyboard && hasPanelSpace && showPreview && hasMessage) updatePreview(value)
             }
             mic.level = value.level; return
         }
@@ -389,7 +409,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             panel.gravity = if (compactStatus) Gravity.CENTER_VERTICAL else Gravity.TOP
             preview.visibility = if (showPreview) View.VISIBLE else View.GONE
             preview.maxLines = if (shortWindow) 2 else 3
-            status.text = when { value.locked -> if (compactStatus) "Hands-free" else "Hands-free · Tap mic to finish"; value.phase == "recording" -> "${when (value.mode) { "ai" -> "AI"; "raw" -> "Raw"; else -> "Live" }} · Listening"; else -> statusLine(value, explained, showPreview) }
+            status.text = caption(value, compactStatus, explained, showPreview)
             if (showStatus) {
                 if (showPreview) updatePreview(value)
                 status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
@@ -456,7 +476,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         raw.isEnabled = !value.busy; ai.isEnabled = !value.busy; live.isEnabled = !value.busy
         mic.kind = when {
             hasMessage && !showPreview && value.phase == "done" && value.inserted -> "done"
-            hasMessage && !showPreview && explained -> "error"
+            hasMessage && !showPreview && value.phase == "error" -> "error"
             value.active && value.locked -> "finish"
             value.phase == "processing" || value.phase == "connecting" -> "wait"
             else -> "mic"
@@ -469,12 +489,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         lastOptionsShown = optionsShown
         mic.dimmed = noField && optionsShown
         mic.contentDescription = when {
-            keyboard && compactKeyboard && value.busy && !value.active -> "Cancel voice processing"
             value.active -> "Finish recording"
             value.phase == "processing" -> "Processing"
-            DictationCoordinator.activeEditorSession == null -> "Voice unavailable. Focus a supported text field, or enable voice typing in settings. Double tap for settings."
-            keyboard && compactKeyboard -> "Hold to speak. Double tap to open voice settings."
-            else -> "Hold to speak. Double tap for options."
+            DictationCoordinator.activeEditorSession == null -> "Dictate. Needs a text field and the Odicto keyboard."
+            else -> "Dictate"
         }
         if (!keyboard && PressSurface.canAnimate(this)) {
             // transitions.dev dropdown/modal open: what appears fades and scales in on the smooth-out curve, cards
@@ -623,7 +641,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         place(mic, width - cell, 0, cell, 48)
         mic.kind = when { value.active -> "finish"; value.busy -> "wait"; else -> "mic" }
         mic.highlighted = value.active; mic.level = value.level
-        mic.contentDescription = when { value.active -> "Finish recording"; value.busy -> "Processing voice"; else -> "Hold to speak. Double tap for voice settings." }
+        mic.contentDescription = when { value.active -> "Finish recording"; value.busy -> "Processing voice"; DictationCoordinator.activeEditorSession == null -> "Dictate. Off in this field."; else -> "Dictate" }
         mic.alpha = if (!value.busy && DictationCoordinator.activeEditorSession == null) 0.5f else 1f
         if (previous.phase != value.phase) {
             when (value.phase) {
@@ -632,6 +650,13 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 "error" -> feedback(HapticFeedbackConstants.REJECT)
             }
         }
+    }
+
+    private fun caption(value: VoiceUi, compact: Boolean, explained: Boolean, showPreview: Boolean): String = when {
+        value.phase == "recording" && value.message.isNotBlank() -> value.message
+        value.locked -> if (compact) "Hands-free" else "Hands-free · Tap mic to finish"
+        value.phase == "recording" -> "${when (value.mode) { "ai" -> "AI"; "raw" -> "Raw"; else -> "Live" }} · Listening"
+        else -> statusLine(value, explained, showPreview)
     }
 
     /**
@@ -654,14 +679,18 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         if ((context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                removeCallbacks(tapHint)
+                finger = e.getPointerId(0); downX = e.rawX; downY = e.rawY; moving = false; held = false; target = ""
                 if (ui.phase == "processing") return true
-                downX = e.rawX; downY = e.rawY; moving = false; held = false; target = ""
                 mic.scaleX = 0.94f; mic.scaleY = 0.94f
                 if (!ui.busy) postDelayed(beginHold, VoiceGestureTiming.HOLD_MS)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val distance = hypot(e.rawX - downX, e.rawY - downY)
+                val at = e.findPointerIndex(finger)
+                if (at < 0) return true
+                val x = rawX(e, at); val y = rawY(e, at)
+                val distance = hypot(x - downX, y - downY)
                 if (!held && !ui.busy && distance > slop && !keyboard) {
                     if (!moving) {
                         moving = true
@@ -674,11 +703,11 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                         OverlayPresentation.collapse()
                         render(ui)
                     }
-                    drag?.invoke(e.rawX - downX, e.rawY - downY)
+                    drag?.invoke(x - downX, y - downY)
                 }
                 if (held && ui.active && !ui.locked) {
                     val next = listOf("lock" to lock).firstOrNull { (_, v) ->
-                        val p = IntArray(2); v.getLocationOnScreen(p); hypot(e.rawX - p[0] - v.width / 2f, e.rawY - p[1] - v.height / 2f) < dp(32)
+                        val p = IntArray(2); v.getLocationOnScreen(p); hypot(x - p[0] - v.width / 2f, y - p[1] - v.height / 2f) < dp(32)
                     }?.first ?: ""
                     if (next.isNotEmpty() && next != target) {
                         target = next
@@ -687,13 +716,15 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 }
                 return true
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (e.getPointerId(e.actionIndex) != finger) return true
+                finger = MotionEvent.INVALID_POINTER_ID
                 removeCallbacks(beginHold); mic.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
                 when {
                     moving -> {
                         tapSequence.reset()
                         // The place the finger lifted is part of the drag: the last move may stop short of it.
-                        drag?.invoke(e.rawX - downX, e.rawY - downY)
+                        drag?.invoke(rawX(e, e.actionIndex) - downX, rawY(e, e.actionIndex) - downY)
                         dragEnd?.invoke()
                     }
                     held -> if (!ui.locked) VoiceSession.finish(context)
@@ -706,15 +737,18 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                                 if (expanded) OverlayPresentation.collapse() else OverlayPresentation.reopen()
                                 render(ui); feedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
-                        }
+                        } else if (e.eventTime - e.downTime < VoiceGestureTiming.HOLD_MS) postDelayed(tapHint, VoiceGestureTiming.DOUBLE_TAP_MS)
                     }
                 }
                 held = false; return true
             }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+            MotionEvent.ACTION_CANCEL -> {
+                finger = MotionEvent.INVALID_POINTER_ID
                 removeCallbacks(beginHold); mic.scaleX = 1f; mic.scaleY = 1f
                 tapSequence.reset()
-                if (held && ui.active && !ui.locked) VoiceSession.cancel(context)
+                // Android took the touch away, for a swipe from the edge say. What was said until then still counts:
+                // only the cancel button throws a recording away.
+                if (held && ui.active && !ui.locked) VoiceSession.finish(context)
                 // The system took the gesture mid-drag. The microphone is already where the user left it,
                 // so that is what gets saved; otherwise it would jump back on the next show.
                 if (moving) dragEnd?.invoke()
@@ -723,8 +757,11 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         }
         return true
     }
+    /** Where one finger is on the screen. Before Android 10 only the first finger's place is given; the others lie that far from it. */
+    private fun rawX(e: MotionEvent, at: Int) = if (Build.VERSION.SDK_INT >= 29) e.getRawX(at) else e.rawX + e.getX(at) - e.getX(0)
+    private fun rawY(e: MotionEvent, at: Int) = if (Build.VERSION.SDK_INT >= 29) e.getRawY(at) else e.rawY + e.getY(at) - e.getY(0)
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!keyboard) render(ui) }
-    override fun onDetachedFromWindow() { removeCallbacks(collapseTimer); removeCallbacks(beginHold); resizeJob?.let { removeCallbacks(it) }; resizeJob = null; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { removeCallbacks(collapseTimer); removeCallbacks(beginHold); removeCallbacks(tapHint); resizeJob?.let { removeCallbacks(it) }; resizeJob = null; super.onDetachedFromWindow() }
 
     /**
      * The options drawer's body. [reveal] 0..1 grows it outward from [anchor] (the microphone's centre along the pill) to its full
@@ -770,19 +807,26 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         /** Drawn in muted colours instead of with alpha, for a disc that sits over something it must not show through. */
         var dimmed = false
             set(value) { if (field == value) return; field = value; invalidate() }
+        /** What the ring shows. It leaps up with the voice and sinks slowly, so it is with every word and does not flicker between two. */
         private var meter = 0f
-        private var meterAnimation: ValueAnimator? = null
+        private var meterAt = 0L
+        /** How loud it is now. Zero is not a quiet voice: nobody listens any more. */
         var level = 0f
             set(value) {
                 if (field == value) return
-                field = value; meterAnimation?.cancel()
-                if (!isShown || !isAttachedToWindow || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) { meter = value; invalidate(); return }
-                // One animator for the whole session, retargeted on each level (ten a second while recording).
-                val animator = meterAnimation ?: ValueAnimator().apply {
-                    duration = 100; addUpdateListener { meter = it.animatedValue as Float; invalidate() }
-                }.also { meterAnimation = it }
-                animator.setFloatValues(meter, value); animator.start()
+                if (meter == field) meterAt = android.os.SystemClock.uptimeMillis()
+                field = value
+                if (value == 0f || !isShown || !isAttachedToWindow || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) meter = value
+                invalidate()
             }
+        /** A new level comes up to fifty times a second, before an animation has begun to move. So each frame goes on from where the ring is. */
+        private fun followVoice() {
+            if (meter == level) return
+            val now = android.os.SystemClock.uptimeMillis()
+            meter += (level - meter) * (1f - exp((meterAt - now) / if (level > meter) 40f else 160f))
+            meterAt = now
+            if (abs(level - meter) < 0.01f) meter = level else postInvalidateOnAnimation()
+        }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         init { contentDescription = description; isClickable = true; isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
         override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
@@ -893,7 +937,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             }
             if (kind == "lock" && listeningOnLock) {
                 val animate = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
-                val strength = if (animate) kotlin.math.sqrt(((meter - 0.03f) * 1.8f).coerceIn(0f, 1f)) else 0.35f
+                val strength = if (animate) ((meter - 0.16f) * 1.85f).coerceIn(0f, 1f) else 0.35f
                 val haloRadius = radius + strength * 3f * density
                 paint.style = Paint.Style.STROKE
                 paint.color = palette.halo
@@ -940,10 +984,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
 
         override fun onDraw(c: Canvas) {
             super.onDraw(c)
+            followVoice()
             if (compactSurface) { drawKeyboard(c); return }
             drawOverlay(c)
         }
-        override fun onDetachedFromWindow() { meterAnimation?.cancel(); super.onDetachedFromWindow() }
 
         /** The icon and disc colours, read once from the day or night palette of the context this view was built with. */
         private class InkColors(context: Context) {

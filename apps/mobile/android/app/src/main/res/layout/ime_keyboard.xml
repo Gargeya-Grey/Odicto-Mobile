@@ -173,7 +173,7 @@
 
                 <!-- A refusal or error is shown here, inside the keyboard, next to the control that
                      caused it. Messages rendered in the voice strip read as "showing somewhere" and
-                     were never connected to the button that was tapped. -->
+                     were never connected to the button that was tapped. It lies above an open panel (4dp). -->
                 <TextView
                     android:id="@+id/ime_notice"
                     android:layout_width="match_parent"
@@ -181,6 +181,8 @@
                     android:layout_gravity="bottom"
                     android:layout_margin="8dp"
                     android:background="@drawable/odicto_key_background"
+                    android:elevation="5dp"
+                    android:outlineProvider="none"
                     android:gravity="center"
                     android:padding="10dp"
                     android:textColor="@color/odicto_key_label"

@@ -276,6 +276,16 @@ html.theme-fading *::after {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+/* Times and counts in the UI font: digits of one width, so a ticking time does not shift. */
+.voice-num {
+  font-variant-numeric: tabular-nums;
+}
+/* Until the launch screen lifts, things appear where they belong instead of sliding there. */
+.voice-app[data-launching] *,
+.voice-app[data-launching] *::before,
+.voice-app[data-launching] *::after {
+  transition: none !important;
+}
 .voice-sr {
   position: absolute;
   width: 1px;
@@ -342,13 +352,6 @@ html.theme-fading *::after {
 .voice-icon-btn:active:not(:disabled) {
   background: var(--v-divider);
 }
-.voice-header-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-}
-
 /* Theme toggle: a 40 px pill that names the mode a tap switches to (48 px to touch).
    Icon and label swap with the "smooth-out" curve from transitions.dev; only
    transform, opacity and blur move. */
@@ -448,6 +451,10 @@ html.theme-fading *::after {
     transform: translateY(6px);
   }
 }
+/* The launch screen hands over to the first page, which is simply there. */
+.voice-page[data-first] {
+  animation: none;
+}
 .voice-page-title {
   margin-bottom: 12px;
 }
@@ -464,10 +471,10 @@ html.theme-fading *::after {
   color: var(--v-muted);
 }
 
-/* Sections: a small label above, an inset group below */
+/* Sections: a small label above, an inset group below. Text outside a card starts at
+   the page edge, like the titles and the cards. */
 .voice-section {
   min-width: 0;
-  scroll-margin-top: calc(32px + var(--v-safe-top));
 }
 .voice-label {
   display: flex;
@@ -475,7 +482,6 @@ html.theme-fading *::after {
   justify-content: space-between;
   height: 16px;
   margin: 24px 0 8px;
-  padding-left: 4px;
 }
 .voice-label h2 {
   font-size: 11px;
@@ -492,19 +498,19 @@ html.theme-fading *::after {
 .voice-section:not(:first-child) > .voice-group:first-child {
   margin-top: 24px;
 }
+.voice-section > .voice-group + .voice-group {
+  margin-top: 16px;
+}
 .voice-footer {
   margin-top: 8px;
-  padding: 0 4px;
   font-size: 12.5px;
   line-height: 18px;
   color: var(--v-muted);
 }
 .voice-footnote {
   margin-top: 24px;
-  padding: 0 8px;
   font-size: 12px;
   line-height: 16px;
-  text-align: center;
   color: var(--v-muted);
 }
 
@@ -536,7 +542,7 @@ html.theme-fading *::after {
   animation: voice-disclose 160ms var(--v-ease) backwards;
 }
 .voice-info-section {
-  margin: -2px 4px 8px;
+  margin: -2px 0 8px;
 }
 @keyframes voice-disclose {
   from {
@@ -586,10 +592,12 @@ html.theme-fading *::after {
   flex: 1;
   min-width: 0;
 }
+/* With large text the note or chip goes under the title as a whole. */
 .voice-row-titleline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
 }
 .voice-row h3,
 .voice-row label {
@@ -608,9 +616,6 @@ html.theme-fading *::after {
   margin-top: 10px;
 }
 .voice-row-hint {
-  margin-top: 8px;
-}
-.voice-row-block .voice-row-hint {
   margin-top: 8px;
 }
 
@@ -673,10 +678,6 @@ html.theme-fading *::after {
 [data-tone='setup'] > .voice-dot {
   background: var(--v-warn);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-warn) 18%, transparent);
-}
-[data-tone='paused'] > .voice-dot {
-  background: var(--v-muted);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-muted) 16%, transparent);
 }
 .voice-status-line {
   flex: 1;
@@ -778,36 +779,6 @@ html.theme-fading *::after {
 .voice-step-state[data-open='true'] svg {
   transform: rotate(90deg);
 }
-.voice-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 16px;
-}
-.voice-panel h3 {
-  font-size: 14.5px;
-  line-height: 20px;
-  font-weight: 500;
-}
-.voice-panel p,
-.voice-callout {
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--v-muted);
-}
-.voice-callout {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-  padding: 0 4px;
-}
-.voice-callout svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--v-accent);
-}
-
 /* Chips */
 .voice-chip {
   display: inline-flex;
@@ -1018,6 +989,10 @@ html.theme-fading *::after {
 }
 
 /* Inputs, textareas */
+.voice-main :is(input, textarea) {
+  /* Room for the save bar when the page brings the field into sight. */
+  scroll-margin-bottom: calc(var(--v-lift) + 12px);
+}
 .voice-input {
   width: 100%;
   min-width: 0;
@@ -1037,10 +1012,18 @@ html.theme-fading *::after {
 .voice-input:disabled {
   opacity: 0.35;
 }
+/* Text areas grow with their text; no resize handle. */
 textarea.voice-input {
   height: auto;
+  max-height: 40vh;
   padding: 11px 14px;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
+}
+/* An instructions box: at least four lines. */
+.voice-prompt {
+  min-height: 104px;
+  margin-top: 10px;
 }
 .voice-input:focus,
 .voice-select:focus-visible,
@@ -1287,7 +1270,7 @@ textarea.voice-input {
   line-height: 18px;
   color: var(--v-muted);
 }
-/* Outcome micro-badges: emerald inserted, amber incomplete, muted saved. */
+/* Outcome micro-badges, only for what did not go in whole: amber incomplete, muted for the rest. */
 .voice-badge {
   display: inline-flex;
   align-items: center;
@@ -1301,10 +1284,6 @@ textarea.voice-input {
   white-space: nowrap;
   color: var(--v-muted);
   background: color-mix(in srgb, var(--v-muted) 12%, transparent);
-}
-.voice-badge[data-outcome='inserted'] {
-  color: var(--v-tag-ink);
-  background: var(--v-tag);
 }
 .voice-badge[data-outcome='incomplete'] {
   color: var(--v-warn);
@@ -1353,6 +1332,23 @@ textarea.voice-input {
   justify-self: start;
   margin: -14px -8px;
   margin-top: -10px;
+}
+/* The first read's rows take the shape of a two-line entry. */
+.voice-skeleton-meta {
+  width: 64px;
+  height: 12px;
+  margin: 3px 0;
+  border-radius: 6px;
+}
+.voice-skeleton-text {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+.voice-skeleton-text .voice-skeleton-line {
+  width: 92%;
+}
+.voice-skeleton-text .voice-skeleton-line + .voice-skeleton-line {
+  width: 56%;
 }
 .voice-empty {
   display: flex;
@@ -1427,13 +1423,14 @@ textarea.voice-input {
   flex: none;
   color: var(--v-muted);
 }
-/* The way back looks like a small link; its touch target is 48 px tall. */
+/* The way back from a topic, in the header. It looks like a small link; its touch
+   target is 48 px tall. */
 .voice-back {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-height: 48px;
-  margin: -12px 0 -4px -8px;
+  margin-left: -8px;
   padding: 0 10px 0 8px;
   border-radius: var(--v-r-pill);
   color: var(--v-accent);
@@ -1490,12 +1487,18 @@ textarea.voice-input {
   gap: 20px;
   margin-top: 8px;
 }
+/* The remove question keeps clear of the key field above it. */
+:is(.voice-input, .voice-key-error) + .voice-confirm {
+  margin-top: 12px;
+}
 
-/* Floating layers never move the page */
+/* Floating layers never move the page, and sit above the phone's keyboard (lib/keyboardInset). */
 .voice-savebar {
   position: fixed;
   right: 0;
-  bottom: calc(var(--v-tabbar-h) + var(--v-safe-bottom));
+  bottom: calc(
+    var(--v-keyboard, 0px) + var(--v-tabbar-h) + var(--v-safe-bottom)
+  );
   left: 0;
   z-index: 50;
   padding: 8px var(--v-gr) 8px var(--v-gl);
@@ -1527,7 +1530,10 @@ textarea.voice-input {
 .voice-notice {
   position: fixed;
   right: var(--v-gr);
-  bottom: calc(var(--v-tabbar-h) + 12px + var(--v-safe-bottom) + var(--v-lift));
+  bottom: calc(
+    var(--v-keyboard, 0px) + var(--v-tabbar-h) + 12px + var(--v-safe-bottom) +
+      var(--v-lift)
+  );
   left: var(--v-gl);
   z-index: 100;
   display: flex;
@@ -1582,15 +1588,17 @@ textarea.voice-input {
   box-shadow: none;
 }
 .voice-main[data-page='home'] .voice-group > li + li::before {
-  left: 4px;
+  left: 0;
   right: 0;
 }
-.voice-main[data-page='home']
-  .voice-group
-  :is(.voice-row, .voice-rowbtn, .voice-entry) {
-  padding-inline: 4px;
+.voice-main[data-page='home'] .voice-group :is(.voice-row, .voice-entry) {
+  padding-inline: 0;
 }
+/* The press highlight reaches past the text, which still starts at the page edge. */
 .voice-main[data-page='home'] .voice-group .voice-rowbtn {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding-inline: 8px;
   border-radius: var(--v-r-option);
 }
 
@@ -1627,10 +1635,10 @@ textarea.voice-input {
   margin-top: 16px;
 }
 .voice-hero-mode .voice-row-hint {
-  margin: 8px 2px 0;
+  margin-top: 8px;
 }
 
-/* Engine readout: a recessed instrument line; tapping it opens Settings. */
+/* Engine readout: a recessed line; tapping it opens the Settings topic that changes it. */
 .voice-engine-strip {
   display: flex;
   align-items: center;
@@ -1679,12 +1687,15 @@ textarea.voice-input {
 .voice-engine-name {
   min-width: 0;
   margin-right: 2px;
-  font-size: 13px;
+  font-size: 14.5px;
   line-height: 20px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
+/* The strip is as light as a skeleton, so its placeholder is drawn darker. */
 .voice-engine-main .voice-skeleton-line {
   width: 60%;
+  background: var(--v-divider);
 }
 .voice-engine-tags {
   display: contents;
@@ -1726,14 +1737,11 @@ textarea.voice-input {
 .voice-sandbox-input {
   display: block;
   min-height: 76px;
-  max-height: 40vh;
-  padding: 12px 14px;
   font-size: 15px;
   line-height: 22px;
-  field-sizing: content;
 }
 textarea.voice-sandbox-input {
-  resize: none;
+  padding-block: 12px;
 }
 .voice-sandbox-meta {
   display: flex;
@@ -1742,7 +1750,6 @@ textarea.voice-sandbox-input {
   gap: 12px;
   min-height: 24px;
   margin-top: 6px;
-  padding: 0 4px;
   font-size: 12px;
   line-height: 18px;
   color: var(--v-muted);
@@ -1779,10 +1786,24 @@ textarea.voice-sandbox-input {
   right: -2px;
 }
 .voice-search-count {
-  margin: 8px 4px 12px;
+  margin-top: 8px;
   font-size: 12px;
   line-height: 18px;
   color: var(--v-muted);
+}
+.voice-history-list {
+  margin-top: 12px;
+}
+/* Edit mode: "Delete all", or its question, above the list. */
+.voice-history-clear {
+  display: flex;
+  margin: 4px 0 -8px;
+}
+.voice-history-clear > .voice-link {
+  margin-block: 0;
+}
+.voice-history-failed {
+  margin-bottom: 16px;
 }
 
 /* Learned words */
@@ -1796,16 +1817,18 @@ textarea.voice-sandbox-input {
 .voice-words-empty {
   margin-bottom: 10px;
 }
-.voice-words-line {
+/* A read that failed, with its retry. */
+.voice-retry {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.voice-words-failed {
+.voice-retry > .voice-row-note {
   color: var(--v-danger);
 }
-.voice-words-confirm {
+/* "Are you sure?" in place of the button that asked. */
+.voice-confirm {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1813,13 +1836,13 @@ textarea.voice-sandbox-input {
   min-height: 44px;
   margin-top: 4px;
 }
-.voice-words-confirm p {
+.voice-confirm p {
   flex: 1 1 100%;
   font-size: 12.5px;
   line-height: 18px;
   color: var(--v-text);
 }
-.voice-words-confirm .voice-link {
+.voice-confirm .voice-link {
   margin-block: -2px;
 }
 .voice-link[data-tone='danger'] {
@@ -1914,24 +1937,23 @@ textarea.voice-sandbox-input {
   }
 }
 
-/* The status bar overlays the page: a canvas scrim keeps scrolled text from running under it. */
+/* The status bar overlays the page: a canvas scrim keeps scrolled text from running under it.
+   The page glow reaches the top edge, so the scrim fades in only once the page scrolls under it
+   (data-scrolled, src/lib/pageScroll.ts); at rest it would cut the glow with a hard step. Not a
+   scroll-driven animation: Android WebView stalls a touch fling while a scroll timeline runs, so
+   the page froze mid-fling and then jumped. */
 .voice-app::before {
   content: '';
   position: fixed;
-  inset: 0 0 auto 0;
+  inset: var(--v-view-top, 0px) 0 auto 0;
   height: var(--v-safe-top);
   background: color-mix(in srgb, var(--v-canvas) 92%, transparent);
   backdrop-filter: blur(12px);
   z-index: 40;
   pointer-events: none;
-}
-/* In light the page glow reaches the top edge, so the scrim fades in only once the page scrolls under it
-   (data-scrolled, src/lib/pageScroll.ts). Not a scroll-driven animation: Android WebView stalls a touch
-   fling while a scroll timeline runs, so the page froze mid-fling and then jumped. */
-:root[data-theme='light'] .voice-app::before {
   opacity: 0;
   transition: opacity 160ms var(--v-ease);
 }
-:root[data-theme='light'] .voice-app[data-scrolled]::before {
+.voice-app[data-scrolled]::before {
   opacity: 1;
 }

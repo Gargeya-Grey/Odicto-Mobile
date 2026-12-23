@@ -432,6 +432,18 @@ class GeminiLiveSessionTest {
         assertRescuedAll(rig)
     }
 
+    @Test fun aWrongKeyEndsLiveAtOnceInsteadOfLettingTheUserTalk() {
+        val rig = Rig()
+        rig.session.open()
+        rig.feed(3_200)
+        rig.sockets.closing(1007, reason = GOOGLE_LIVE_WRONG_KEY)
+        assertEquals(listOf("ready", "error"), rig.types())
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", rig.of("error").single().getString("message"))
+        assertTrue("no reconnect", rig.delayed.isEmpty())
+        assertFalse("the session is over", rig.session.sendAudio(ByteArray(2), 2))
+        assertEquals(0, rig.api.count)
+    }
+
     @Test fun keyAndModelErrorsOnUpgradeEndTheSessionWithOneError() {
         for (code in intArrayOf(400, 401, 403, 404)) {
             val rig = Rig()
@@ -636,6 +648,17 @@ class GeminiLiveSessionTest {
         rig.sockets.sockets[0].queued = 1_000_000
         rig.feed(3_200 * 30)
         assertTrue("a full socket queue keeps the backlog in the session", rig.sockets.sockets[0].audioFrames().isEmpty())
+        rig.session.finish()
+        assertRescuedAll(rig)
+    }
+
+    @Test fun withoutAConnectionLiveSaysSoAndDoesNotCallGoogleBusy() {
+        val rig = Rig()
+        rig.session.open()
+        for (wait in GeminiLiveSession.RECONNECT_DELAYS_MS) { rig.sockets.fail(error = java.net.UnknownHostException("no network")); rig.runLater(wait) }
+        rig.sockets.fail(error = java.net.UnknownHostException("no network"))
+        assertEquals("No connection. Your words will appear when you finish.", rig.of("notice").single().getString("text"))
+        assertTrue("the recording goes on", rig.feed(3_200))
         rig.session.finish()
         assertRescuedAll(rig)
     }

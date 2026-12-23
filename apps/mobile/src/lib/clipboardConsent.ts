@@ -2,9 +2,9 @@ export const CLIPBOARD_CONSENT_TITLE = 'Save copied text and offer Paste';
 
 /** Always visible under the switch: the choice is only informed if the reader can see what it does. */
 export const CLIPBOARD_CONSENT_TEXT =
-  'When this is on, Odicto saves text you copy while Odicto is your keyboard in a normal text field. It also offers that text as a Paste suggestion for 30 seconds. Odicto keeps 50 recent items plus your pins, only on this phone. They are not backed up, logged or sent anywhere. Copies marked sensitive are skipped, but a secret that is not marked, such as some copied passwords, can still be saved. You can turn this off at any time here or in the keyboard clipboard panel. Turning it off does not delete what is saved.';
+  "When this is on, Odicto saves text you copy in normal text fields while it is your keyboard, and offers it as a Paste suggestion for 30 seconds. It keeps the last 50 items and your pins, only on this phone. They are not backed up, logged or sent anywhere. Copies marked sensitive are skipped, but a secret that is not marked, such as some copied passwords, can still be saved. You can turn this off at any time here or in the keyboard's clipboard panel. That does not delete what is already saved.";
 
-export type ClipboardConsentRow = {
+type ClipboardConsentRow = {
   checked: boolean;
   disabled: boolean;
   line: string;

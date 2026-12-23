@@ -40,6 +40,36 @@ class KeyboardStatusPresentationTest {
         assertEquals("Listening", p.current(99000)!!.summary)
     }
 
+    @Test fun aWaitSaysWhatItIsWaitingFor() {
+        val p = KeyboardStatusPresentation()
+        p.voice(VoiceUi(phase = "processing", message = "Finishing…"), "op", 0, 3000)
+        val shown = p.current(0)!!
+        p.voice(VoiceUi(phase = "processing", message = "No connection. Trying again…"), "op", 1000, 3000)
+        assertEquals("No connection. Trying again…", p.current(1000)!!.summary)
+        assertEquals("the same line with new words: nothing starts over", shown.generation, p.current(1000)!!.generation)
+        assertNull(p.current(99000)!!.deadline)
+    }
+
+    @Test fun recordingSaysHandsFreeOnceItIsLocked() {
+        val p = KeyboardStatusPresentation()
+        p.voice(VoiceUi(phase = "recording"), "op", 0, 3000)
+        assertEquals("Listening…", p.current(0)!!.summary)
+        p.voice(VoiceUi(phase = "recording", locked = true), "op", 100, 3000)
+        assertEquals("Hands-free", p.current(100)!!.summary)
+        p.voice(VoiceUi(phase = "recording", locked = true, message = "No sound"), "op", 200, 3000)
+        assertEquals("a warning is worth more than the mode", "No sound", p.current(200)!!.summary)
+    }
+
+    @Test fun theEndOfADictationSaysWhatHappenedAndWhatToDo() {
+        fun summary(outcome: DeliveryOutcome) = KeyboardStatusPresentation().apply {
+            voice(VoiceUi(phase = "done", resultId = "one", finalText = "synthetic", message = "longer text", delivery = outcome), "one", 0, 3000)
+        }.current(0)!!.summary
+        assertEquals("Text inserted", summary(DeliveryOutcome.CONFIRMED))
+        assertEquals("Text missing? Tap Copy", summary(DeliveryOutcome.ACCEPTED_UNVERIFIED))
+        assertEquals("Not inserted · Tap Copy", summary(DeliveryOutcome.REJECTED_STALE))
+        assertEquals("Live had typed a part already", "Typing stopped · Tap Copy", summary(DeliveryOutcome.TYPING_STOPPED))
+    }
+
     @Test fun newActionsAndTerminalTransitionsGetTheirOwnAccessibleDeadline() {
         val p = KeyboardStatusPresentation()
         p.voice(VoiceUi(phase = "processing", message = "Processing"), "op", 0, 6000)

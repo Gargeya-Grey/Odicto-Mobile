@@ -220,15 +220,26 @@ class GroqSpeechTest {
     @Test fun aMissingGroqKeyIsRefusedBeforeRecording() {
         val transport = DirectVoiceTransport(DirectVoiceConfig("raw", speechProvider = SpeechProvider.GROQ), "op", 1, {})
         try { transport.open(); fail("a missing key was accepted") }
-        catch (e: VoiceConfigurationException) { assertEquals("Add your Groq key in Voice settings.", e.message) }
+        catch (e: VoiceConfigurationException) { assertEquals("Open Odicto and add your Groq key.", e.message) }
         finally { transport.cancel() }
     }
 
     @Test fun aRejectedGroqKeyIsOneErrorWithTheProviderMessage() {
         val r = run(groq(), Reply.Http(401))
         assertEquals(listOf("ready", "error"), r.types())
-        assertEquals("Groq rejected the API key. Check Voice settings.", r.of("error").single().getString("message"))
+        assertEquals("Your Groq key does not work. Check it in Odicto.", r.of("error").single().getString("message"))
         assertEquals(1, r.requests.size)
+    }
+
+    @Test fun aFailedGroqRequestIsNeverSentAgainAndAMissingConnectionIsNamed() {
+        for ((reply, message) in listOf(
+            Reply.Offline to "No internet connection. Connect and dictate again.",
+            Reply.Fail() to "Provider connection failed. Check your internet connection and try again.")) {
+            val r = run(groq(), reply, heard("too late"))
+            assertEquals(listOf("ready", "error"), r.types())
+            assertEquals(message, r.of("error").single().getString("message"))
+            assertEquals(1, r.requests.size)
+        }
     }
 
     @Test fun aBlankWhisperAnswerReportsNoSpeech() {

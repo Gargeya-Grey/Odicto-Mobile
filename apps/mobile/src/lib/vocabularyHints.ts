@@ -1,4 +1,4 @@
-export const MAX_VOCABULARY_BYTES = 224;
+const MAX_VOCABULARY_BYTES = 224;
 export const VOCABULARY_FULL_MESSAGE =
   'These hints are full. Remove or shorten a term to add more.';
 

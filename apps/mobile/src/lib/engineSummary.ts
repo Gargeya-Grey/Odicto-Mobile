@@ -1,13 +1,8 @@
 import type { VoiceSettings } from '../native/voice';
 import { DEFAULT_GEMINI_MODEL } from './geminiModels';
-import { normalizeGeminiLiveModel } from './liveTranscription';
-
-/** The speech model of each speech provider, for Raw and the speech step of AI. */
-export const RAW_ENGINE = 'gemini-transcribe-1';
-export const GROQ_RAW_ENGINE = 'Groq · whisper-large-v3';
+import { SPOKEN_LANGUAGE_OPTIONS } from './spokenLanguages';
 
 const DEFAULT_OPENROUTER = 'google/gemma-4-26b-a4b-it:free';
-const DEFAULT_OPENAI_LIVE = 'gpt-live-transcribe';
 
 /** Trailing slug parts that name a variant, not the model. */
 const VARIANT_PART = /^(?:it|instruct|chat|latest|preview|exp|a\d+b|\d{6,8})$/i;
@@ -30,64 +25,66 @@ export function compactModelName(slug: string, drop: string[] = []): string {
   return parts.join('-') || trimmed;
 }
 
+/** The AI provider and a short model name, such as `OpenRouter · gemma-4-26b`. */
+export function answerModelLabel(
+  provider: string | undefined,
+  model: string | undefined,
+): string {
+  return provider === 'openrouter'
+    ? `OpenRouter · ${compactModelName(model || DEFAULT_OPENROUTER)}`
+    : `Gemini · ${compactModelName(model || DEFAULT_GEMINI_MODEL)}`;
+}
+
+type EngineSummary = {
+  label: 'Speech engine' | 'AI model' | 'Live engine';
+  name: string;
+  /** The Settings topic that changes it. */
+  topic: 'speech' | 'ai' | 'live';
+  /** Voice facts that are on: Hinglish, and a chosen spoken language by its name. */
+  chips: string[];
+};
+
 type EngineSettings = Pick<
   VoiceSettings,
   | 'mode'
   | 'provider'
   | 'model'
   | 'liveProvider'
-  | 'liveModel'
-  | 'openaiLiveModel'
-> &
-  Partial<Pick<VoiceSettings, 'speechProvider'>>;
-
-/** The engine readout for the active mode, such as `OpenRouter · gemma-4-26b`. */
-export function engineLabel(settings: EngineSettings): string {
-  if (settings.mode === 'raw')
-    return settings.speechProvider === 'groq' ? GROQ_RAW_ENGINE : RAW_ENGINE;
-  if (settings.mode === 'live') {
-    if (settings.liveProvider === 'openai')
-      return `OpenAI Live · ${compactModelName(
-        settings.openaiLiveModel || DEFAULT_OPENAI_LIVE,
-      )}`;
-    return `Gemini Live · ${compactModelName(
-      normalizeGeminiLiveModel(settings.liveModel),
-    )}`;
-  }
-  if (settings.provider === 'openrouter')
-    return `OpenRouter · ${compactModelName(settings.model || DEFAULT_OPENROUTER)}`;
-  return `Gemini · ${compactModelName(settings.model || DEFAULT_GEMINI_MODEL)}`;
-}
-
-type CapabilitySettings = Partial<
-  Pick<
-    VoiceSettings,
-    | 'hinglishOutput'
-    | 'glideTypingEnabled'
-    | 'autocorrectEnabled'
-    | 'spokenLanguage'
-  >
+  | 'speechProvider'
+  | 'hinglishOutput'
+  | 'spokenLanguage'
 >;
 
-/**
- * Short tags for the features that are on. Older native builds omit glide
- * typing (treated as on) and Hinglish (treated as off), as Settings does.
- */
-export function capabilityChips(settings: CapabilitySettings): string[] {
-  const chips: string[] = [];
-  if (settings.hinglishOutput === true) chips.push('Hinglish');
-  if (settings.glideTypingEnabled !== false) chips.push('Glide');
-  if (settings.autocorrectEnabled === true) chips.push('Autocorrect');
-  const language = settings.spokenLanguage?.trim();
-  if (language) chips.push(language.toUpperCase());
-  return chips;
-}
-
-export type EngineSummary = { engine: string; chips: string[] };
-
+/** The Home readout for the active mode. */
 export function summarizeEngine(
-  settings: (EngineSettings & CapabilitySettings) | null,
+  settings: EngineSettings | null,
 ): EngineSummary | null {
   if (!settings) return null;
-  return { engine: engineLabel(settings), chips: capabilityChips(settings) };
+  const language = SPOKEN_LANGUAGE_OPTIONS.find(
+    (option) => option.value !== '' && option.value === settings.spokenLanguage,
+  )?.label;
+  const chips = [
+    settings.hinglishOutput ? 'Hinglish' : '',
+    language ?? '',
+  ].filter(Boolean);
+  if (settings.mode === 'ai')
+    return {
+      label: 'AI model',
+      name: answerModelLabel(settings.provider, settings.model),
+      topic: 'ai',
+      chips,
+    };
+  if (settings.mode === 'live')
+    return {
+      label: 'Live engine',
+      name: settings.liveProvider === 'openai' ? 'OpenAI' : 'Gemini',
+      topic: 'live',
+      chips,
+    };
+  return {
+    label: 'Speech engine',
+    name: settings.speechProvider === 'groq' ? 'Groq' : 'Gemini',
+    topic: 'speech',
+    chips,
+  };
 }

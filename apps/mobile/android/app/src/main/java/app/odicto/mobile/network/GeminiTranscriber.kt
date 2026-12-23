@@ -13,6 +13,7 @@ import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -32,6 +33,9 @@ internal class ProviderFailure(message: String, val status: Int? = null) : Excep
  * repeat can cure (HTTP 500, 502, 503, 504, or a network error), the whole recording is posted again, at most
  * [RETRY_DELAYS_MS] times with a short wait before each. No text exists until a request succeeds, so a repeat can
  * never insert words twice. A key, quota, model or request error (401, 403, 404, 429, 400) fails at once.
+ *
+ * A request that never left the phone completely does not count: without a connection ([NoConnection]) the recording is
+ * tried again until the time budget ends.
  *
  * [finish] has one time budget ([budgetMs]) for the streamed request and every repeat. A slow link gets the time to
  * send a long recording; a request that makes no progress is dropped after [ANSWER_WAIT_MS], and no repeat starts
@@ -53,12 +57,13 @@ internal class GeminiTranscriber(
     private val streamClient: OkHttpClient,
     private val retryClient: OkHttpClient,
     private val log: (String) -> Unit = {},
-    /** Called before each repeat, so the control can say the provider is busy. */
-    private val onRetry: () -> Unit = {},
+    /** One short line for the user whenever a wait changes its reason. */
+    private val notice: (String) -> Unit = {},
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
     private val url: String = ENDPOINT,
     /** Replaces [slowAfterMs] in tests. */
     private val slowAfter: Long? = null,
+    private val now: () -> Long = System::nanoTime,
 ) : SpeechEngine {
     private val queue = LinkedBlockingQueue<ByteArray>()
     /** One entry for each request that ended, in the order they ended. */
@@ -98,12 +103,12 @@ internal class GeminiTranscriber(
     private fun begin() {
         synchronized(this) {
             if (cancelled || streamCall != null) return
-            startedAt = System.nanoTime()
+            startedAt = now()
             val call = streamClient.newCall(request(StreamBody()))
             streamCall = call
             streaming = true
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) = streamEnded(Outcome(error = e))
+                override fun onFailure(call: Call, e: IOException) = streamEnded(Outcome(error = e, sent = bodySentAt != 0L))
                 override fun onResponse(call: Call, response: Response) = streamEnded(read(response))
             })
         }
@@ -113,6 +118,8 @@ internal class GeminiTranscriber(
         streaming = false
         // Nobody reads the queue any more: the complete file in the encoder is what a repeat sends.
         queue.clear()
+        // Said while the user still speaks, so nobody finds out only after a long dictation.
+        if (NoConnection.isWhy(outcome.error) && synchronized(this) { !finished && !cancelled }) notice("No connection yet. Trying again when you finish.")
         answers.put(outcome)
     }
 
@@ -159,7 +166,7 @@ internal class GeminiTranscriber(
             whole
         }
         try {
-            val released = System.nanoTime()
+            val released = now()
             val deadline = released + budgetMs(pcmBytes) * 1_000_000
             val slowNanos = (slowAfter ?: slowAfterMs(pcmBytes)) * 1_000_000
             val streamed = streamCall != null
@@ -176,16 +183,16 @@ internal class GeminiTranscriber(
             while (true) {
                 val outcome = answers.poll(POLL_MS, TimeUnit.MILLISECONDS)
                 if (cancelled) throw ProviderFailure("Cancelled")
-                val now = System.nanoTime()
+                val time = now()
                 if (outcome == null) {
-                    if (now >= deadline) throw (refusal ?: last ?: Outcome(error = IOException("no reply in time"))).failure()
+                    if (time >= deadline) throw (refusal ?: last ?: Outcome(error = IOException("no reply in time"))).failure()
                     val streamSent = bodySentAt
                     // Its callback reports the end, like any other failed request.
-                    if (streaming && streamSent != 0L && now - streamSent >= ANSWER_WAIT_MS * 1_000_000) streamCall?.cancel()
+                    if (streaming && streamSent != 0L && time - streamSent >= ANSWER_WAIT_MS * 1_000_000) streamCall?.cancel()
                     val sent = newestSentAt()
-                    if (refusal == null && !blank && sent != 0L && now - sent >= slowNanos && open < MAX_OPEN && requests <= RETRY_DELAYS_MS.size &&
+                    if (refusal == null && !blank && sent != 0L && time - sent >= slowNanos && open < MAX_OPEN && requests <= RETRY_DELAYS_MS.size &&
                         remainingMs(deadline) >= MIN_ATTEMPT_MS) {
-                        onRetry()
+                        notice(BUSY)
                         newestSentAt = post(file, deadline)
                         open++; requests++
                         log("speech request=$requests why=slow open=$open afterReleaseMs=${elapsedMs(released)}")
@@ -194,6 +201,7 @@ internal class GeminiTranscriber(
                 }
                 open--
                 log("speech reply status=${outcome.label} streamed=${streamed && requests == 1} requests=$requests open=$open afterReleaseMs=${elapsedMs(released)}")
+                if (!outcome.sent) requests--
                 // Only words end the recording while another request is open: that request may still hold the transcript.
                 val text = outcome.text
                 if (!text.isNullOrBlank()) { synchronized(this) { result = text }; return text }
@@ -206,10 +214,11 @@ internal class GeminiTranscriber(
                 if (blank) return ""
                 refusal?.let { throw it.failure() }
                 if (requests > RETRY_DELAYS_MS.size) throw outcome.failure()
+                val wait = RETRY_DELAYS_MS[minOf(repeats++, RETRY_DELAYS_MS.lastIndex)]
                 // A repeat that cannot finish in the time left only delays the error.
-                if (remainingMs(deadline) < RETRY_DELAYS_MS[repeats] + MIN_ATTEMPT_MS) throw outcome.failure()
-                onRetry()
-                pause(RETRY_DELAYS_MS[repeats++])
+                if (remainingMs(deadline) < wait + MIN_ATTEMPT_MS) throw outcome.failure()
+                notice(if (NoConnection.isWhy(outcome.error)) NoConnection.WAITING else BUSY)
+                pause(wait)
                 if (cancelled) throw ProviderFailure("Cancelled")
                 newestSentAt = post(file, deadline)
                 open++; requests++
@@ -274,17 +283,20 @@ internal class GeminiTranscriber(
         synchronized(posts) { posts.add(call) }
         if (cancelled) { answers.put(Outcome(error = IOException("Canceled"))); return { 0L } }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { answers.put(Outcome(error = e)) }
+            override fun onFailure(call: Call, e: IOException) { answers.put(Outcome(error = e, sent = body.sentAt != 0L)) }
             override fun onResponse(call: Call, response: Response) { answers.put(read(response)) }
         })
         return { body.sentAt }
     }
 
+    private fun remainingMs(deadline: Long) = (deadline - now()) / 1_000_000
+    private fun elapsedMs(startNanos: Long) = (now() - startNanos) / 1_000_000
+
     private fun request(body: RequestBody) = Request.Builder().url(url).header("x-goog-api-key", key).post(body).build()
 
     private fun read(response: Response): Outcome = response.use {
         val body = try { it.body?.string().orEmpty() } catch (e: IOException) { return Outcome(error = e) }
-        if (!it.isSuccessful) return Outcome(status = it.code)
+        if (!it.isSuccessful) return Outcome(status = it.code, said = body)
         try { Outcome(status = it.code, text = transcriptOf(JSONObject(body))) }
         catch (e: ProviderFailure) { Outcome(status = it.code, failure = e) }
         catch (_: Exception) { Outcome(status = it.code, failure = ProviderFailure("Invalid Gemini response. Try again.")) }
@@ -319,7 +331,7 @@ internal class GeminiTranscriber(
             if (carry.isNotEmpty()) sink.writeUtf8(carry.toByteString().base64())
             sink.writeUtf8(tail())
             sink.flush()
-            bodySentAt = System.nanoTime()
+            bodySentAt = now()
             log("speech stream uploaded flacBytes=${uploaded + carry.size} whileRecordingMs=${elapsedMs(startedAt)}")
         }
     }
@@ -339,22 +351,26 @@ internal class GeminiTranscriber(
                 offset += count
             }
             sink.writeUtf8(end)
-            sentAt = System.nanoTime()
+            sentAt = now()
         }
     }
 
-    private class Outcome(val status: Int? = null, val text: String? = null, val error: IOException? = null, private val failure: ProviderFailure? = null) {
+    /** How one request ended. [sent] is false when it failed before its whole body had left the phone; [said] is an error answer. */
+    private class Outcome(val status: Int? = null, val text: String? = null, val error: IOException? = null, val sent: Boolean = true,
+                          private val failure: ProviderFailure? = null, private val said: String = "") {
         val retryable: Boolean get() = text == null && failure == null && (error != null || status in RETRYABLE_STATUS)
         val label: String get() = when { text != null -> "ok"; status != null -> "http_$status"; else -> error?.javaClass?.simpleName ?: "failed" }
         fun failure(): ProviderFailure = failure ?: when {
             status in RETRYABLE_STATUS -> ProviderFailure("Gemini is overloaded right now. Try again in a moment.", status)
-            status != null -> ProviderFailure(DirectVoiceTransport.providerError("Gemini", status), status)
+            status != null -> ProviderFailure(DirectVoiceTransport.providerError("Gemini", status, said), status)
+            !sent && (NoConnection.isWhy(error) || error is SocketTimeoutException) -> ProviderFailure(NoConnection.GAVE_UP)
             else -> ProviderFailure("Provider connection failed. Check your internet connection and try again.")
         }
     }
 
     companion object {
         const val MODEL = "gemini-transcribe-1"
+        private const val BUSY = "Gemini is busy. Retrying."
         const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
         /** Waits before the second, third, fourth and fifth request for one recording. */
         val RETRY_DELAYS_MS = longArrayOf(200, 500, 1_000, 1_800)
@@ -388,7 +404,6 @@ internal class GeminiTranscriber(
          * timeout a little above this, so the user sees the provider's error and not a generic one.
          */
         fun budgetMs(pcmBytes: Long): Long = BASE_BUDGET_MS + uploadAllowanceMs(pcmBytes)
-        private fun remainingMs(deadline: Long) = (deadline - System.nanoTime()) / 1_000_000
         /** A recording produces a FLAC block about four times a second; this long without one means the capture died. */
         private const val STALL_MS = 20_000L
         /** A multiple of three, so base64 slices join without padding. */
@@ -398,7 +413,6 @@ internal class GeminiTranscriber(
         private val EMPTY = ByteArray(0)
         private val END = ByteArray(0)
         private val ABORT = ByteArray(0)
-        private fun elapsedMs(startNanos: Long) = (System.nanoTime() - startNanos) / 1_000_000
 
         /** True when 16-bit PCM holds a sample at or above the digital-silence threshold. */
         private fun loud(pcm: ByteArray, count: Int): Boolean {

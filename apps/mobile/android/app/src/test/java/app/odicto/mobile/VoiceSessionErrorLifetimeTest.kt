@@ -30,7 +30,7 @@ class VoiceSessionErrorLifetimeTest {
     }
 
     @Test fun anErrorStaysForFiveSecondsThenResetsToIdle() {
-        VoiceSession.fail("Add your Gemini key in Voice settings.")
+        VoiceSession.fail("Open Odicto and add your Gemini key.")
         assertEquals("error", VoiceSession.state.value.phase)
         looper.idleFor(Duration.ofMillis(4_900))
         assertEquals("still readable just before the limit", "error", VoiceSession.state.value.phase)

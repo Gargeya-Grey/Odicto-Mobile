@@ -14,8 +14,11 @@ class KeyboardStatusPresentation {
     fun voice(value: VoiceUi, operation: String, now: Long, timeout: Long) {
         val key = "$operation:${value.resultId}:${value.phase}:${value.locked}"
         if (voiceKey == key) {
-            // Persistence may add an important warning, but must not renew the deadline.
-            if (source == "voice") feedback = feedback?.copy(description = value.message)
+            // A wait may change its words ("No connection. Trying again…"). A result keeps its verdict, and only its spoken
+            // detail grows when the history is written. Neither renews a deadline.
+            if (source == "voice") feedback = feedback?.let {
+                if (value.busy) it.copy(summary = oneLine(summary(value)), description = description(value)) else it.copy(description = value.message)
+            }
             return
         }
         voiceKey = key
@@ -24,14 +27,23 @@ class KeyboardStatusPresentation {
             if (source == "voice") clear()
             return
         }
-        val summary = when {
-            value.phase == "done" -> if (value.delivery == DeliveryOutcome.CONFIRMED) "Text inserted" else "Check field before pasting"
-            // The recording phase carries no message; the keyboard row still says what is happening.
-            value.phase == "recording" && value.message.isBlank() -> if (value.locked) "Hands-free" else "Listening…"
-            else -> value.message
-        }
-        show("voice", summary, value.message.ifBlank { summary }, value.busy, now, timeout)
+        show("voice", summary(value), description(value), value.busy, now, timeout)
     }
+
+    private fun summary(value: VoiceUi): String = when {
+        value.phase == "done" -> when (value.delivery) {
+            DeliveryOutcome.CONFIRMED -> "Text inserted"
+            DeliveryOutcome.REJECTED_STALE -> "Not inserted · Tap Copy"
+            DeliveryOutcome.TYPING_STOPPED -> "Typing stopped · Tap Copy"
+            else -> "Text missing? Tap Copy"
+        }
+        // A recording carries a message only when something needs attention; the row still says what is happening.
+        value.phase == "recording" && value.message.isBlank() -> if (value.locked) "Hands-free" else "Listening…"
+        else -> value.message
+    }
+
+    private fun description(value: VoiceUi): String = value.message.ifBlank { summary(value) }
+    private fun oneLine(text: String): String = text.replace(Regex("[\\r\\n]+"), " ")
 
     /** Every explicit action/Polish transition supersedes the already observed voice feedback. */
     fun notice(message: String, busy: Boolean, now: Long, timeout: Long) {
@@ -42,7 +54,7 @@ class KeyboardStatusPresentation {
         source = owner
         generation++
         feedback = if (summary.isBlank()) null else Feedback(generation,
-            summary.replace(Regex("[\\r\\n]+"), " "), description, if (busy) null else now + timeout)
+            oneLine(summary), description, if (busy) null else now + timeout)
     }
 
     fun current(now: Long): Feedback? {

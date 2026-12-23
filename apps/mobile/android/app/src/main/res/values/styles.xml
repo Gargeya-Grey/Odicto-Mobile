@@ -28,10 +28,13 @@
         <item name="android:navigationBarColor">@color/odicto_keyboard_background</item>
     </style>
 
-    <!-- The launch screen follows the phone's day/night (the in-app choice is not known yet): canvas colour
-         with the logo mark, both from colour resources. -->
+    <!-- The launch screen: canvas colour with the logo mark, both from colour resources. From Android 12 it uses the
+         light or dark choice made in Odicto (AppearanceApplier tells Android); before that it follows the phone.
+         LaunchCover then shows the same picture until the page is ready. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/odicto_canvas</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/odicto_splash_icon</item>
         <item name="android:background">@drawable/odicto_splash</item>
+        <item name="android:windowLightStatusBar">@bool/odicto_light_bars</item>
     </style>
 </resources>

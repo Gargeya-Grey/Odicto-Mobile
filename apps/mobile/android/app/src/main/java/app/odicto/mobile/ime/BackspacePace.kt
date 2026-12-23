@@ -27,11 +27,11 @@ internal object BackspacePace {
 
     /**
      * UTF-16 units to delete from the end of [before].
-     * Letter steps remove one code point. Word steps remove the trailing word and the spaces after it.
+     * Letter steps remove one emoji or one written sign. Word steps remove the trailing word and the spaces after it.
      */
     fun charCountToDelete(before: String, ordinal: Int): Int {
         if (before.isEmpty()) return 0
-        if (!removesWord(ordinal)) return Character.charCount(before.codePointBefore(before.length))
+        if (!removesWord(ordinal)) return before.length - CursorNavigator.backspaceStart(before)
         return wordCharCount(before)
     }
 

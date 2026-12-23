@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ApplicationProvider
+import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.dictation.VoiceUi
 import app.odicto.mobile.overlay.VoiceControlView
 import org.junit.Assert.*
@@ -40,6 +41,23 @@ class CompactVoiceChromeTest {
         assertEquals(view.dp(48), view.requiredHeight)
     }
 
+    /** The narrow row has no room for a Cancel button, so there the microphone itself is one while the words are on their way. */
+    @Test fun aTapOnTheMicrophoneCancelsWhileTheWordsAreOnTheirWay() {
+        val previous = VoiceSession.state.value
+        val view = VoiceControlView(context, true)
+        try {
+            view.setKeyboardCompact(true)
+            VoiceSession.update { VoiceUi(phase = "processing", mode = "raw") }
+            view.render(VoiceSession.state.value)
+            val mic = visible(view).single { it.contentDescription == "Processing voice" }
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(0, 40, action, 10f, 10f, 0)
+                mic.dispatchTouchEvent(event); event.recycle()
+            }
+            assertEquals("idle", VoiceSession.state.value.phase)
+        } finally { VoiceSession.update { previous } }
+    }
+
     @Test fun imePlacesMicImmediatelyBesidePolishAtTheEdgeAndLabelsSelection() {
         val owner = org.robolectric.Robolectric.buildService(app.odicto.mobile.ime.OdictoImeService::class.java).create()
         try {
@@ -51,7 +69,7 @@ class CompactVoiceChromeTest {
             val row = root.findViewById<ViewGroup>(R.id.ime_top_row)
             val voice = (0 until row.childCount).map { row.getChildAt(it) }.filterIsInstance<VoiceControlView>().single()
             val polish = root.findViewById<View>(R.id.ime_polish)
-            val mic = visible(voice).single { it.contentDescription?.startsWith("Hold to speak") == true }
+            val mic = visible(voice).single { it.contentDescription?.startsWith("Dictate") == true }
             assertEquals(voice.dp(48), row.height)
             assertEquals(polish.left, voice.right)
             assertEquals(voice.width, mic.right)
@@ -70,17 +88,17 @@ class CompactVoiceChromeTest {
             val service = owner.get()
             val root = service.onCreateInputView()
             app.odicto.mobile.dictation.VoiceSession.update { VoiceUi(
-                phase = "done", finalText = "test result", message = "Insertion unverified · check field before pasting · Copy available · Saved to history",
+                phase = "done", finalText = "test result", message = "Check the field · Tap Copy if the text is missing · Saved to history",
                 delivery = app.odicto.mobile.dictation.DeliveryOutcome.ACCEPTED_UNVERIFIED,
                 historyPersistence = app.odicto.mobile.dictation.HistoryPersistence.SAVED,
             ) }
             service.javaClass.getDeclaredMethod("renderTopStatus").apply { isAccessible = true }.invoke(service)
             val status = root.findViewById<android.widget.TextView>(R.id.ime_polish_status)
-            assertEquals("Check field before pasting", status.text.toString())
+            assertEquals("Text missing? Tap Copy", status.text.toString())
             assertFalse(status.isClickable)
             assertEquals(1, status.maxLines)
             assertEquals(android.view.Gravity.START, status.gravity and android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
-            assertTrue(status.contentDescription.contains("before pasting"))
+            assertTrue(status.contentDescription.contains("Saved to history"))
         } finally {
             owner.destroy()
             app.odicto.mobile.dictation.VoiceSession.update { previous }
@@ -140,7 +158,7 @@ class CompactVoiceChromeTest {
             val hold = view.javaClass.getDeclaredField("beginHold").apply { isAccessible = true }.get(view) as Runnable
             hold.run()
             hold.run()
-            assertEquals(listOf("Voice unavailable in this field", "Voice unavailable in this field"), notices)
+            assertEquals(listOf("Voice is off in this field", "Voice is off in this field"), notices)
             assertEquals("idle", app.odicto.mobile.dictation.VoiceSession.state.value.phase)
         } finally { app.odicto.mobile.dictation.VoiceSession.update { previous } }
     }

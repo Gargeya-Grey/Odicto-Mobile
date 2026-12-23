@@ -26,7 +26,12 @@ data class VoiceUi(val phase: String = "idle", val mode: String = "ai", val lock
     }
     /** True when [other] differs from this state in the microphone level only (a meter tick). */
     fun sameExceptLevel(other: VoiceUi): Boolean = copy(level = other.level) == other
-    fun expireResult(expectedId: String): VoiceUi = if (((phase == "done" && inserted) || (phase == "notice" && finalText.isEmpty() && interim.isEmpty())) && resultId == expectedId && expectedId.isNotEmpty()) VoiceUi(mode = mode) else this
+    fun expireResult(expectedId: String): VoiceUi = when {
+        expectedId.isEmpty() || resultId != expectedId -> this
+        phase == "done" && inserted -> VoiceUi(mode = mode)
+        phase == "notice" -> if (finalText.isEmpty() && interim.isEmpty()) VoiceUi(mode = mode) else copy(phase = "idle", message = "", resultId = "")
+        else -> this
+    }
 }
 object VoiceSession {
     private val previewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -47,15 +52,15 @@ object VoiceSession {
         val inserted = outcome == DeliveryOutcome.CONFIRMED
         update { it.copy(phase = "done", finalText = output, interim = "", level = 0f, resultId = id, inserted = inserted, delivery = outcome, historyPersistence = HistoryPersistence.PENDING,
             message = when (outcome) {
-                DeliveryOutcome.CONFIRMED -> "Inserted"
-                DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Insertion unverified · check field before pasting · Copy available"
-                DeliveryOutcome.REJECTED_STALE -> "Delivery failed or editor changed · check field before pasting · Copy available"
+                DeliveryOutcome.CONFIRMED -> "Text inserted"
+                DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Check the field · Tap Copy if the text is missing"
+                DeliveryOutcome.REJECTED_STALE -> "The field changed, so nothing was typed · Copy your text"
+                DeliveryOutcome.TYPING_STOPPED -> "Typing stopped early · Copy has all your words"
             }) }
     }
     fun historyPersisted(id: String, saved: Boolean) {
         update { if (it.resultId != id || !owns(id) || it.phase != "done") it else
-            it.copy(historyPersistence = if (saved) HistoryPersistence.SAVED else HistoryPersistence.FAILED, message = it.message.substringBefore(" · Saved").substringBefore(" · History unavailable") +
-                if (saved) " · Saved to history" else " · History unavailable · copy your result") }
+            it.copy(historyPersistence = if (saved) HistoryPersistence.SAVED else HistoryPersistence.FAILED, message = it.message + if (saved) " · Saved to history" else " · Not saved to history") }
         if (saved && mutable.value.resultId == id && mutable.value.inserted) {
             previewExpiry?.cancel()
             previewExpiry = previewScope.launch { delay(2_000); update { it.expireResult(id) } }
@@ -66,12 +71,12 @@ object VoiceSession {
         val editor = DictationCoordinator.activeEditorSession ?: return
         val id = java.util.UUID.randomUUID().toString()
         if (!DictationCoordinator.start(editor, VoicePreferences.state.value.mode == "ai", id)) {
-            showError("Cannot read this selection. Reselect up to 20,000 characters in a supported editor.")
+            showError("AI cannot read this field. Use Raw here, or select up to 20,000 characters.")
             return
         }
         session = editor; operationId = id
         if (VoicePreferences.state.value.mode == "live" && !DictationCoordinator.beginLive()) {
-            fail("This editor cannot accept Live typing. Try Raw mode."); return
+            fail("Live cannot type in this field. Try Raw."); return
         }
         transportActive = true
         mutable.value = VoiceUi("connecting", VoicePreferences.state.value.mode, locked, message = "Connecting…")
@@ -81,22 +86,32 @@ object VoiceSession {
     fun lock() { if (mutable.value.active) update { it.copy(locked = true) } }
     fun mode(context: Context, mode: String) {
         if (mutable.value.busy || mode !in listOf("raw", "ai", "live")) return
+        // Only the mode changes. The recording itself highlights what AI will rewrite: a field left highlighted here would lose
+        // all its text to the next key.
         VoicePreferences.update(context) { it.copy(mode = mode) }; update { it.copy(mode = mode) }
-        // AI rewrites the field, so select everything up front; tapping a cursor afterwards deselects it.
-        if (mode == "ai") DictationCoordinator.selectAllIfNothingSelected()
     }
-    fun finish(context: Context) {
+    fun finish(context: Context, message: String = "Finishing…") {
         if (!mutable.value.active) return
-        update { it.copy(phase = "processing", locked = false, level = 0f, message = "Finishing…") }
+        update { it.copy(phase = "processing", locked = false, level = 0f, message = message) }
         DictationCoordinator.process(session, operationId)
         // A rejected background service start means the capture service is already gone, not that the
         // process may die: resolve the session locally instead of throwing on the main thread.
         if (!command(context, AudioCaptureService.ACTION_STOP)) { transportActive = false; fail("Recording service stopped. Start again in the intended field.") }
     }
     fun cancel(context: Context) {
-        if (!mutable.value.busy) return
+        // The words are written, and the keyboard is only looking for them: the result comes in a moment.
+        if (!mutable.value.busy || DictationCoordinator.delivered(operationId)) return
         if (!command(context, AudioCaptureService.ACTION_CANCEL)) transportActive = false
         DictationCoordinator.cancel(); operationId = ""; mutable.value = VoiceUi(mode = VoicePreferences.state.value.mode)
+    }
+    /**
+     * The user deleted a dictation from the history: [id], or every one of them when it is null. The microphone's copy of the
+     * same text, kept for its Copy button, goes too. A dictation that is still running is not touched.
+     */
+    fun forget(id: String? = null) {
+        if (mutable.value.busy || id != null && !owns(id)) return
+        previewExpiry?.cancel()
+        mutable.value = VoiceUi(mode = mutable.value.mode)
     }
     fun fail(message: String) {
         previewExpiry?.cancel()

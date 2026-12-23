@@ -94,11 +94,13 @@ class GeminiModelCatalogTest {
             val error = failure { catalog(requests) { code to "provider private body" }.fetch("test-private-api-key") }
             assertTrue(error.message!!.contains(expected, ignoreCase = true))
             assertTrue(error.message!!.contains("billing", ignoreCase = true))
-            assertFalse(error.message!!.contains("rejected the API key", ignoreCase = true))
+            assertFalse(error.message!!.contains("does not work", ignoreCase = true))
             assertFalse(error.message!!.contains("provider private body"))
         }
-        val auth = failure { catalog(mutableListOf()) { 401 to "" }.fetch("test-private-api-key") }
-        assertTrue(auth.message!!.contains("rejected the API key"))
+        for (answer in listOf(401 to "", 400 to app.odicto.mobile.network.GOOGLE_WRONG_KEY)) {
+            val auth = failure { catalog(mutableListOf()) { answer }.fetch("test-private-api-key") }
+            assertEquals("Your Gemini key does not work. Check it under API keys.", auth.message)
+        }
     }
 
     @Test fun rejectsRedirectsCyclesMalformedPagesAndOversizedResponses() {

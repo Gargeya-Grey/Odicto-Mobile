@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The bottom rail under the keys. Left corner: emoji, clipboard. Right corner: voice (only when the voice strip is
-     hidden), switch keyboard. The middle, under the space bar, is empty on purpose. Each button is a bare 22dp glyph
+<!-- The bottom rail under the keys. Left corner: emoji, clipboard. Right corner: Backspace (only while the emoji cover
+     the keys), voice (only when the voice strip is hidden), switch keyboard. The middle, under the space bar, is empty on purpose. Each button is a bare 22dp glyph
      in a 54x34dp cell (PressSurface.styleRailIcon). UtilityDock shares the width on a narrow row and gives each
      button the full 42dp of touch height and the screen edge. -->
 <app.odicto.mobile.ime.UtilityDock xmlns:android="http://schemas.android.com/apk/res/android"
@@ -42,6 +42,17 @@
         android:layout_width="0dp"
         android:layout_height="1dp"
         android:layout_weight="1" />
+
+    <ImageButton
+        android:id="@+id/function_backspace"
+        android:layout_width="54dp"
+        android:layout_height="34dp"
+        android:contentDescription="Backspace"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/odicto_ic_backspace"
+        android:tint="@color/odicto_rail_icon"
+        android:visibility="gone" />
 
     <ImageButton
         android:id="@+id/function_mic"

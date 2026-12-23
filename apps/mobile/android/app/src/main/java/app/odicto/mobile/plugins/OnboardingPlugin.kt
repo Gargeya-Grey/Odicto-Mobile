@@ -1,20 +1,27 @@
 package app.odicto.mobile.plugins
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import app.odicto.mobile.BuildCapability
+import app.odicto.mobile.R
 import app.odicto.mobile.storage.ClipboardRepository
+import app.odicto.mobile.storage.VoicePreferences
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +36,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
-@CapacitorPlugin(name = "OdictoOnboarding")
+@CapacitorPlugin(
+    name = "OdictoOnboarding",
+    permissions = [
+        Permission(alias = "microphone", strings = [Manifest.permission.RECORD_AUDIO]),
+        Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+    ],
+)
 class OnboardingPlugin : Plugin() {
     /**
      * The keyboard picker is a system dialog over the app, so the page never leaves the screen
@@ -46,6 +59,13 @@ class OnboardingPlugin : Plugin() {
         super.load()
         for (key in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS)) {
             runCatching { context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(key), false, keyboardWatcher) }
+        }
+        // So do the tile in the shade and the mode buttons on the keyboard: both work while the page is on the screen.
+        VoicePreferences.initialize(context)
+        scope.launch {
+            VoicePreferences.ready.first { it }
+            VoicePreferences.state.map { Triple(it.enabled, it.paused, it.mode) }.distinctUntilChanged().drop(1)
+                .collect { notifyListeners("statusChanged", JSObject()) }
         }
         // The keyboard panel has its own switch for the same setting; the page re-reads when either one changes.
         scope.launch {
@@ -105,8 +125,50 @@ class OnboardingPlugin : Plugin() {
             .put("overlaySupported", BuildCapability.overlaySupported)
             .put("clipboardSaving", clipboardSaving() ?: JSONObject.NULL))
     }
-    @PluginMethod fun requestNotifications(call: PluginCall) { val host = activity ?: return call.reject("Odicto is not in the foreground"); host.runOnUiThread { if (android.os.Build.VERSION.SDK_INT >= 33) ActivityCompat.requestPermissions(host, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 42); call.resolve() } }
-    @PluginMethod fun requestMicrophone(call: PluginCall) { val host = activity ?: return call.reject("Odicto is not in the foreground"); host.runOnUiThread { ActivityCompat.requestPermissions(host, arrayOf(Manifest.permission.RECORD_AUDIO), 41); call.resolve() } }
+    /** Android's question that is on the screen now. One at a time: a second tap on the button is not a second question. */
+    private class Question(val permission: String, val explained: Boolean, val askedAt: Long)
+    private var question: Question? = null
+
+    @PluginMethod fun requestMicrophone(call: PluginCall) = ask(call, "microphone", Manifest.permission.RECORD_AUDIO)
+    @PluginMethod fun requestNotifications(call: PluginCall) {
+        if (android.os.Build.VERSION.SDK_INT < 33) { call.resolve(); return }
+        ask(call, "notifications", Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** Resolves after the answer, so the page reads the new state and not the old one. */
+    private fun ask(call: PluginCall, alias: String, permission: String) {
+        val host = activity ?: return call.reject("Odicto is not in the foreground")
+        host.runOnUiThread {
+            if (question != null) { call.resolve(); return@runOnUiThread }
+            question = Question(permission, ActivityCompat.shouldShowRequestPermissionRationale(host, permission), SystemClock.uptimeMillis())
+            requestPermissionForAlias(alias, call, "answered")
+        }
+    }
+
+    @PermissionCallback private fun answered(call: PluginCall?) {
+        val asked = question
+        question = null
+        val host = activity
+        if (asked != null && host != null && PermissionQuestion.wasNeverShown(
+                granted = ContextCompat.checkSelfPermission(context, asked.permission) == PackageManager.PERMISSION_GRANTED,
+                explainBefore = asked.explained,
+                explainAfter = ActivityCompat.shouldShowRequestPermissionRationale(host, asked.permission),
+                tookMs = SystemClock.uptimeMillis() - asked.askedAt,
+            )) openSystemPage(asked.permission)
+        call?.resolve()
+    }
+
+    /** Where Android still lets the user change a permission that it no longer asks about. */
+    private fun openSystemPage(permission: String) {
+        val microphone = permission == Manifest.permission.RECORD_AUDIO
+        val page = if (microphone) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        try {
+            context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // The system page has no hint of its own, and the microphone sits two levels down.
+            if (microphone) Toast.makeText(context, R.string.allow_microphone_steps, Toast.LENGTH_LONG).show()
+        } catch (_: ActivityNotFoundException) { }
+    }
     @PluginMethod fun openKeyboardSettings(call: PluginCall) { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); call.resolve() }
     @PluginMethod fun showKeyboardPicker(call: PluginCall) { (context.getSystemService(InputMethodManager::class.java)).showInputMethodPicker(); call.resolve() }
     @PluginMethod fun openOverlaySettings(call: PluginCall) {

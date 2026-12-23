@@ -1,34 +1,33 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useState, type ReactNode } from 'react';
 import { onboarding, type OnboardingStatus } from '../../native/onboarding';
 import type { UpdateStatus } from '../../native/update';
-import {
-  voice,
-  type HistoryItem,
-  type VoiceSettings,
-} from '../../native/voice';
+import type { VoiceSettings } from '../../native/voice';
 import {
   describeHomeStatus,
   floatingMicLine,
+  floatingMicOn,
   MODE_HINT,
-  pauseLine,
+  type HomeStatus,
 } from '../../lib/homeStatus';
 import { summarizeEngine } from '../../lib/engineSummary';
+import type { HistoryList } from '../../lib/historyList';
 import {
   addKeysLabel,
   missingKeys,
   requiredKeys,
 } from '../../lib/providerKeys';
+import type { SettingsTopic } from '../../lib/settingsTopics';
+import { runSetupStep } from '../../lib/setupStep';
 import { plural, textStats } from '../../lib/textStats';
 import { summarizeReadiness } from '../../lib/voiceStatus';
 import { AndroidOnboarding } from '../AndroidOnboarding';
 import { Group, Row, SectionLabel, Segmented, Switch } from './controls';
-import { HistoryEntry, useCopyFeedback, useNow } from './HistoryEntry';
+import {
+  HistoryEntry,
+  SkeletonEntry,
+  useCopyFeedback,
+  useNow,
+} from './HistoryEntry';
 import { ChevronRight, Lock, Mic, Settings2 } from './icons';
 import { UpdateCard } from './UpdateCard';
 
@@ -46,8 +45,8 @@ const GESTURES: { icon: ReactNode; title: string; line: string }[] = [
   },
   {
     icon: <Lock size={18} />,
-    title: 'Slide up to lock',
-    line: 'Hands-free. Tap the mic to finish, × to cancel.',
+    title: 'Slide to the lock',
+    line: 'Keep talking hands-free. Tap the mic to finish, × to cancel.',
   },
   {
     icon: <Settings2 size={18} />,
@@ -56,25 +55,15 @@ const GESTURES: { icon: ReactNode; title: string; line: string }[] = [
   },
 ];
 
-function scrollToSetup() {
-  document.getElementById('voice-setup')?.scrollIntoView({
-    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? 'auto'
-      : 'smooth',
-    block: 'start',
-  });
-}
-
 export function HomePage({
   settings,
   status,
+  history,
   onSetMode,
   onToggleOverlay,
-  onTogglePause,
   onRefreshStatus,
   onOpenHistory,
-  onOpenSettings,
-  onOpenKeys,
+  onOpenTopic,
   onCopied,
   onCopyFailed,
   appUpdate,
@@ -83,66 +72,30 @@ export function HomePage({
 }: {
   settings: VoiceSettings | null;
   status: OnboardingStatus | null;
+  history: HistoryList;
   onSetMode: (mode: VoiceSettings['mode']) => void;
-  onToggleOverlay: () => void;
-  onTogglePause: () => void;
+  onToggleOverlay: (on: boolean) => void;
   onRefreshStatus: () => Promise<void> | void;
   onOpenHistory: () => void;
-  onOpenSettings: () => void;
-  onOpenKeys: () => void;
+  onOpenTopic: (topic: SettingsTopic) => void;
   onCopied: () => void;
   onCopyFailed: () => void;
   appUpdate: UpdateStatus | null;
   onDownloadUpdate: () => void;
   onDismissUpdate: () => void;
 }) {
-  const overlaySupported = status?.overlaySupported ?? false;
   const keysToAdd = settings ? missingKeys(settings) : [];
   const home = describeHomeStatus(
     summarizeReadiness(settings, status),
     keysToAdd,
   );
-  const [recent, setRecent] = useState<HistoryItem[] | null>(null);
-  const [recentFailed, setRecentFailed] = useState(false);
   const [checking, setChecking] = useState(false);
-  // The scratchpad lives only in this component's memory: never stored, logged or sent.
+  // The scratchpad lives only in this component's memory: what is typed here is never stored,
+  // logged or sent. A dictation into it is one like any other: it goes to the provider and to History.
   const [scratch, setScratch] = useState('');
-  const loadId = useRef(0);
   const now = useNow();
   const { copiedId, copy } = useCopyFeedback(onCopied, onCopyFailed);
-
-  // History stays on the device. Read it when Home opens (this page mounts each time Home is
-  // shown) and again when the app comes back to the front. Only the newest read counts.
-  const loadRecent = useCallback(() => {
-    loadId.current += 1;
-    const mine = loadId.current;
-    voice
-      .history()
-      .then(({ entries }) => {
-        if (mine !== loadId.current) return;
-        setRecentFailed(false);
-        setRecent(
-          [...entries].sort((a, b) => b.createdAt - a.createdAt).slice(0, 2),
-        );
-      })
-      .catch(() => {
-        if (mine !== loadId.current) return;
-        // Keep a list already on screen; otherwise say the read failed, not that it is empty.
-        setRecent((current) => (current?.length ? current : []));
-        setRecentFailed(true);
-      });
-  }, []);
-  useEffect(() => {
-    loadRecent();
-    const resume = () => {
-      if (document.visibilityState === 'visible') loadRecent();
-    };
-    document.addEventListener('visibilitychange', resume);
-    return () => {
-      loadId.current += 1;
-      document.removeEventListener('visibilitychange', resume);
-    };
-  }, [loadRecent]);
+  const recent = history.entries?.slice(0, 2);
 
   // Settings load together with the setup status, so loaded settings with no status mean the
   // status read failed (Android only).
@@ -151,6 +104,20 @@ export function HomePage({
   const retryStatus = () => {
     setChecking(true);
     void Promise.resolve(onRefreshStatus()).finally(() => setChecking(false));
+  };
+  const doStep = (action: NonNullable<HomeStatus['action']>) => {
+    if (action === 'key') {
+      onOpenTopic('keys');
+      return;
+    }
+    runSetupStep(
+      {
+        'enable-keyboard': onboarding.openKeyboardSettings,
+        'switch-keyboard': onboarding.showKeyboardPicker,
+        microphone: onboarding.requestMicrophone,
+      }[action],
+      onRefreshStatus,
+    );
   };
 
   const engine = summarizeEngine(settings);
@@ -175,19 +142,9 @@ export function HomePage({
               <button
                 type="button"
                 className="voice-link"
-                onClick={
-                  home.action === 'resume'
-                    ? onTogglePause
-                    : home.action === 'key'
-                      ? onOpenKeys
-                      : scrollToSetup
-                }
+                onClick={() => doStep(home.action!)}
               >
-                {home.action === 'resume'
-                  ? 'Resume'
-                  : home.action === 'key'
-                    ? 'Add'
-                    : 'Fix'}
+                {home.button}
               </button>
             )}
           </div>
@@ -218,7 +175,7 @@ export function HomePage({
             describedBy="home-mode-hint"
           />
           <p className="voice-row-hint" id="home-mode-hint">
-            {settings ? MODE_HINT[settings.mode] : ' '}
+            {settings ? MODE_HINT[settings.mode] : '\u00a0'}
           </p>
         </div>
 
@@ -228,19 +185,23 @@ export function HomePage({
           disabled={!engine}
           aria-label={
             engine
-              ? `Engine: ${engine.engine}${
-                  engine.chips.length ? `. On: ${engine.chips.join(', ')}` : ''
-                }. Open settings`
-              : 'Open settings'
+              ? [
+                  `${engine.label}: ${engine.name}`,
+                  engine.chips.join(', '),
+                  'Change',
+                ]
+                  .filter(Boolean)
+                  .join('. ')
+              : 'Speech engine'
           }
-          onClick={onOpenSettings}
+          onClick={() => engine && onOpenTopic(engine.topic)}
         >
           <span className="voice-engine-main">
-            <span className="voice-engine-label">Engine</span>
+            <span className="voice-engine-label">
+              {engine?.label ?? 'Speech engine'}
+            </span>
             {engine ? (
-              <span className="voice-engine-name voice-mono">
-                {engine.engine}
-              </span>
+              <span className="voice-engine-name">{engine.name}</span>
             ) : (
               <span className="voice-skeleton voice-skeleton-line" />
             )}
@@ -257,29 +218,17 @@ export function HomePage({
           <ChevronRight size={18} />
         </button>
 
-        {overlaySupported && (
+        {/* Holds its place while loading; only a loaded "no floating microphone" drops it. */}
+        {onboarding.supported && status?.overlaySupported !== false && (
           <ul className="voice-hero-toggles" aria-label="Quick controls">
             <Row
               title="Floating microphone"
               secondary={floatingMicLine(settings, status?.overlay)}
               trailing={({ describedBy }) => (
                 <Switch
-                  checked={settings?.enabled ?? false}
+                  checked={floatingMicOn(settings, status?.overlay)}
                   onChange={onToggleOverlay}
                   label="Floating microphone"
-                  describedBy={describedBy}
-                  disabled={!settings}
-                />
-              )}
-            />
-            <Row
-              title="Pause Odicto"
-              secondary={pauseLine(settings?.paused ?? false)}
-              trailing={({ describedBy }) => (
-                <Switch
-                  checked={settings?.paused ?? false}
-                  onChange={onTogglePause}
-                  label="Pause Odicto"
                   describedBy={describedBy}
                   disabled={!settings}
                 />
@@ -314,7 +263,7 @@ export function HomePage({
                 {plural(stats.chars, 'character')}
               </>
             ) : (
-              'Stays on this screen. Never saved or sent.'
+              'Just for trying. What you type here is not kept.'
             )}
           </p>
           {scratch && (
@@ -332,19 +281,20 @@ export function HomePage({
       <section className="voice-section" aria-labelledby="home-recent-title">
         <SectionLabel id="home-recent-title" title="Recent" />
         <Group>
-          {recent === null && (
-            <li className="voice-row" aria-busy="true">
-              <span className="voice-skeleton voice-skeleton-line" />
-            </li>
+          {history.entries === null && !history.failed && (
+            <>
+              <SkeletonEntry />
+              <SkeletonEntry />
+            </>
           )}
-          {recent?.length === 0 && (
+          {!recent?.length && (history.failed || recent) && (
             <li className="voice-row">
               <p
                 className="voice-row-note"
-                role={recentFailed ? 'alert' : undefined}
+                role={history.failed ? 'alert' : undefined}
               >
-                {recentFailed
-                  ? 'Could not load recent dictations.'
+                {history.failed
+                  ? 'Could not load your dictations.'
                   : 'Your dictations appear here.'}
               </p>
             </li>
@@ -359,7 +309,7 @@ export function HomePage({
               lines={2}
             />
           ))}
-          {recent !== null && recent.length > 0 && (
+          {Boolean(recent?.length) && (
             <li>
               <button
                 type="button"
@@ -398,14 +348,14 @@ export function HomePage({
             ? {
                 ready: keysToAdd.length === 0,
                 label: addKeysLabel(requiredKeys(settings)),
-                open: onOpenKeys,
+                open: () => onOpenTopic('keys'),
               }
             : undefined
         }
       />
       <p className="voice-footnote">
-        Audio is used only for your request. History stays on this device. Voice
-        input is disabled in protected fields.
+        Odicto does not keep your audio. History stays on this phone. Voice
+        typing is off in password, phone, number and payment fields.
       </p>
     </>
   );

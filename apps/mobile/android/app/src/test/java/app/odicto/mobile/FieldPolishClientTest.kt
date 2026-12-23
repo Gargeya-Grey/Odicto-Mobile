@@ -105,12 +105,14 @@ class FieldPolishClientTest {
         }
         val auth = client(401, "provider secret body").correct("input", model = "gemini-model", apiKey = "key", provider = "gemini") as FieldPolishResult.Failure
         assertEquals(FieldPolishResult.Reason.AUTHENTICATION, auth.reason)
-        assertTrue(auth.message.contains("Gemini"))
-        assertFalse(auth.message.contains("provider secret body"))
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", auth.message)
+        val wrongKey = client(400, app.odicto.mobile.network.GOOGLE_WRONG_KEY).correct("input", model = "gemini-model", apiKey = "key", provider = "gemini") as FieldPolishResult.Failure
+        assertEquals(FieldPolishResult.Reason.AUTHENTICATION, wrongKey.reason)
+        assertEquals("Your Gemini key does not work. Check it in Odicto.", wrongKey.message)
         val denied = client(403, "provider private body").correct("input", model = "gemini-model", apiKey = "key", provider = "gemini") as FieldPolishResult.Failure
         assertEquals(FieldPolishResult.Reason.PROVIDER, denied.reason)
         assertTrue(denied.message.contains("billing"))
-        assertFalse(denied.message.contains("rejected the API key"))
+        assertFalse(denied.message.contains("does not work"))
         assertFalse(denied.message.contains("provider private body"))
     }
 

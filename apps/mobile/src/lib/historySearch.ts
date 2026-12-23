@@ -1,6 +1,3 @@
-/** The native history keeps this many entries. */
-export const HISTORY_LIMIT = 30;
-
 /** Lower case without accents, so "cafe" finds "Café". */
 const fold = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();

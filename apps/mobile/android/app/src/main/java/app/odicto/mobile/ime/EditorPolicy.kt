@@ -46,6 +46,12 @@ object EditorPolicy {
      */
     fun ownEditor(info: EditorInfo?): Boolean = info?.packageName == BuildConfig.APPLICATION_ID
 
+    /**
+     * A terminal or a remote screen. It holds no text that could be changed and listens to keys only, so Backspace
+     * and Enter go out as keys.
+     */
+    fun keysOnly(info: EditorInfo?): Boolean = info?.inputType == InputType.TYPE_NULL
+
     /** Typing assistance reads the editor, so it stays out of fields that cannot answer reads. */
     fun typingAssistPermits(info: EditorInfo?): Boolean =
         info != null && manualPermits(info) && !ownEditor(info) &&
@@ -69,6 +75,14 @@ object EditorPolicy {
             InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0
         val search = (info.imeOptions and EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH
         return type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 || asksForCapitals || search
+    }
+
+    /** Which capitals the field gets by itself. A field that asks for none in particular gets those of a sentence. */
+    internal fun capitals(info: EditorInfo?): TypingAssist.Capitals = when {
+        info == null || !autoCapPermits(info) -> TypingAssist.Capitals.NONE
+        info.inputType and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS != 0 -> TypingAssist.Capitals.CHARACTERS
+        info.inputType and InputType.TYPE_TEXT_FLAG_CAP_WORDS != 0 -> TypingAssist.Capitals.WORDS
+        else -> TypingAssist.Capitals.SENTENCES
     }
 
     /** Spelling is opt-in prose/search assistance, never an edit to an identifier or protected field. */

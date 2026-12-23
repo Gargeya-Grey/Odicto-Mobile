@@ -70,6 +70,21 @@ internal object CursorNavigator {
         return moved.coerceAtMost(end) to end
     }
 
+    /**
+     * Where Backspace cuts [text]: before a whole emoji, however many parts it is built from. A written letter goes
+     * sign by sign, so a wrong accent or vowel sign can be typed again. Android's own fields do the same.
+     */
+    fun backspaceStart(text: String): Int {
+        val cluster = backwardByOneCluster(text, text.length)
+        var at = cluster
+        while (at < text.length) {
+            val point = text.codePointAt(at)
+            if (point >= FIRST_EMOJI_PLANE || point in VARIATION_SELECTORS || point == KEYCAP) return cluster
+            at += Character.charCount(point)
+        }
+        return text.length - Character.charCount(text.codePointBefore(text.length))
+    }
+
     /** One character means one grapheme cluster, not one UTF-16 unit. */
     private fun shiftCluster(text: String, from: Int, steps: Int): Int {
         var at = from
@@ -135,7 +150,7 @@ internal object CursorNavigator {
             val next = codePointAt(text, index)
             val continues = next == 0x200D || Character.getType(next).toByte() == Character.NON_SPACING_MARK.toByte() ||
                 Character.getType(next).toByte() == Character.COMBINING_SPACING_MARK.toByte() ||
-                next in 0x1F3FB..0x1F3FF || Character.getType(next) == Character.ENCLOSING_MARK.toInt()
+                next in 0x1F3FB..0x1F3FF || next in FLAG_TAGS || Character.getType(next) == Character.ENCLOSING_MARK.toInt()
             if (!continues) break
             index += Character.charCount(next)
             if (next == 0x200D && index < text.length) index += Character.charCount(codePointAt(text, index))
@@ -156,6 +171,13 @@ internal object CursorNavigator {
     }
 
     private fun isRegionalIndicator(codePoint: Int) = codePoint in 0x1F1E6..0x1F1FF
+
+    private const val FIRST_EMOJI_PLANE = 0x1F000
+    /** Asks for the emoji or the text picture of the sign before it, as in a red heart. */
+    private val VARIATION_SELECTORS = 0xFE00..0xFE0F
+    private const val KEYCAP = 0x20E3
+    /** The letters that follow a black flag and make it England, Scotland or Wales. */
+    private val FLAG_TAGS = 0xE0020..0xE007F
 
     private fun codePointAt(text: String, index: Int): Int {
         if (index < 0 || index >= text.length) return -1
