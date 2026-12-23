@@ -13,6 +13,7 @@
 
 ### The keyboard
 
+- **Your thumb no longer hides the choices.** Hold the comma, the full stop or the Search key on the small keyboard, and what they offer opens above your thumb.
 - **Backspace takes a whole emoji**, and the open emoji panel has its own Backspace.
 - **Capitals fit the field.** A name field gets one for each word. You can also hold Shift with one finger and type with another.
 - **Marks sit close to the word.** A comma or full stop after a suggestion you picked takes the place of its space.
