@@ -9,6 +9,7 @@ Phone: S24 Ultra, Android 17, Android System WebView 159, 120 Hz. The debug app 
 - Opening, with the phone light and Odicto dark: dark from the first frame, then the mark, then the finished Home in one step. The first opening after the update still starts light, because Android learns the choice there. Cold start 385 to 409 ms, finished Home after 621 to 664 ms (6 runs). It is calmer than before, not faster: from the first change on the screen to the finished Home took 824 to 831 ms (3 recorded runs), and 830 ms in the old build (1 run).
 - A page that ends (`Page.crash`): Home opens again and the process lives on. A second one within 10 s closes the screen only. A page lost in the background shows Home at the next opening. In the old build the whole process ended, and the keyboard runs in it.
 - History: 35 rows, a delete button on each, both questions. **Cancel** and an unknown entry delete nothing. No real entry was deleted.
+- A mode and a pause that were set outside the open page: Home showed both within half a second, and followed again when they were put back.
 - Microphone refused twice: the third tap opens Android's page with the hint, and the step is done after the way back.
 - Save bar with the keyboard open: directly above the keys, folded and expanded, also while the page scrolls. The focused field stays in sight and one tap on **Discard** works. Before, the bar was hidden behind the keyboard.
 - The keyboard's Done key in a key field, with a made-up key: "This key does not work", nothing saved, the cursor back in the field.
