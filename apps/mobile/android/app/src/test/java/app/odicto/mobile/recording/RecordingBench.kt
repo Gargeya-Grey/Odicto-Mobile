@@ -90,7 +90,7 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
     fun speak(ms: Long, peak: Int = 6_000) {
         val before = provider.bytes.get()
         microphone.hear(ms, peak)
-        until("the recording heard it") { microphone.waiting <= 0 && (!provider.takesAudio || provider.bytes.get() - before >= ms * 32 - 1_280) || !ui.active }
+        until("the recording heard it") { microphone.waiting <= 0 && (!provider.takesAudio || !provider.connects || provider.bytes.get() - before >= ms * 32 - 1_280) || !ui.active }
         pass(5)
     }
 
@@ -157,9 +157,11 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
         @Volatile var cancelled = false; private set
         /** False behaves like a link that is too slow to take more. */
         @Volatile var takesAudio = true
+        /** False: the connection is still being made, until the test says `tell("ready")`. */
+        @Volatile var connects = true
         val bytes = AtomicLong()
 
-        override fun open() { tell("ready"); opened = true }
+        override fun open() { if (connects) tell("ready"); opened = true }
         override fun sendAudio(bytes: ByteArray, count: Int) = takesAudio.also { if (it) this.bytes.addAndGet(count.toLong()) }
         override fun finish() { finished = true }
         override fun finishLiveFallback() {}

@@ -65,8 +65,10 @@ class AudioCaptureService : Service() {
         }
         when (intent?.action) {
             ACTION_STOP -> finish()
-            // Not once the words are written: then the result is on its way.
             ACTION_CANCEL -> if (!DictationCoordinator.delivered(operation)) { ended = true; if (VoiceSession.owns(operation)) { DictationCoordinator.cancel(); updateVoice { VoiceUi(mode = VoicePreferences.state.value.mode) } }; shutdown() }
+                // Once the words are written the result is on its way, and the recording ends by itself. A service that Android
+                // started only for this late tap has no recording, and would stay and block the next one.
+                else if (capture == null) { ended = true; shutdown() }
             ACTION_START -> if (!started) { started = true; startedAt = SystemClock.uptimeMillis(); editor = intent.getLongExtra(EXTRA_SESSION, -1); operation = intent.getStringExtra(EXTRA_OPERATION).orEmpty(); connect() }
         }
         return START_NOT_STICKY
@@ -131,7 +133,7 @@ class AudioCaptureService : Service() {
                 "ready" -> {
                     if (event.getString("operationId") != operation || event.getLong("editorSession") != editor) return
                     timeout?.cancel()
-                    if (DictationCoordinator.activeEditorSession != editor) { error("Editor changed. Start again in the intended field."); return }
+                    // The field may be gone by now. The words said until then are still sent, and kept for Copy.
                     transportReady = true
                     if (verbose) android.util.Log.i(TAG, "transport ready after ${SystemClock.uptimeMillis() - startedAt}ms, buffered=${backlog.size} frames")
                 }

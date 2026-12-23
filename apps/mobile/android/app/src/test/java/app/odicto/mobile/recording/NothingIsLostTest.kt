@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSettings
 
@@ -62,6 +63,19 @@ class NothingIsLostTest {
     @Test fun cancelInTheNotificationComesTooLateForWordsThatAreWritten() = wordsAreReportedAndKeptAfter {
         field.service.startService(Intent(field.service, AudioCaptureService::class.java).setAction(AudioCaptureService.ACTION_CANCEL)
             .putExtra(AudioCaptureService.EXTRA_OPERATION, VoiceSession.operationId))
+    }
+
+    /** The recording is over, but its notification is still there for a moment. A tap makes Android start the service again. */
+    @Test fun aLateCancelInTheNotificationLeavesNothingRunning() = bench {
+        start(); speak(1_000); release(); answer("Hello there")
+        val shown = ui
+        val again = Robolectric.buildService(AudioCaptureService::class.java, Intent(AudioCaptureService.ACTION_CANCEL)
+            .putExtra(AudioCaptureService.EXTRA_OPERATION, VoiceSession.operationId)).create()
+        again.startCommand(0, 1); pass(20)
+        val stopped = shadowOf(again.get()).isStoppedBySelf
+        again.destroy()
+        assertTrue("it would block the next recording", stopped)
+        assertEquals("the result stays as it was", shown, ui)
     }
 
     /** With the floating microphone on, the power button used to delete everything that was said. */
@@ -166,6 +180,19 @@ class NothingIsLostTest {
         provider.tell("interim", "On my way"); pass(300)
         answer("On my way home")
         assertEquals("On my", field.text)
+        assertEquals(listOf("On my way home"), history().map { it.text })
+    }
+
+    @Test fun leavingTheFieldBeforeLiveIsConnectedKeepsEveryWord() = bench(mode = "live") {
+        provider.connects = false
+        start(); speak(500)
+        microphone.open = true
+        field.service.onFinishInput(); pass(50)
+        provider.tell("ready"); finished()
+        assertTrue("the words said before the connection was there are sent", provider.bytes.get() >= 500 * 32 - 1_280)
+        answer("On my way home")
+        assertEquals("", field.text)
+        assertEquals("On my way home", ui.finalText)
         assertEquals(listOf("On my way home"), history().map { it.text })
     }
 
