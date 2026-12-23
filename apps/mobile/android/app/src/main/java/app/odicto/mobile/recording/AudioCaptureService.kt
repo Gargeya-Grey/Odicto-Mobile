@@ -25,6 +25,7 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 class AudioCaptureService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -215,7 +216,8 @@ class AudioCaptureService : Service() {
             muted.show(zeros >= MUTED_BYTES)
             ending.add(buffer, count)
             // The meter must never hold up the next read: a stalled main thread would overrun the microphone.
-            if (!finishing) levels.offer((peak / 10000f).coerceIn(0f, 1f))
+            // The square root is about how loud a voice sounds: an ordinary one at arm's length (3,000) fills half the ring.
+            if (!finishing) levels.offer(sqrt(peak / 12_000f).coerceAtMost(1f))
             // The finger often lifts before the last word has ended: read on while it still sounds.
             if (finishing) stopFrame = ending.extend(framesRead, stopFrame)
             if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break

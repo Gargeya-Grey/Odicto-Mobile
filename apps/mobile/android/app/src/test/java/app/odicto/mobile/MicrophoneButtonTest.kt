@@ -25,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 
 /** The one button that starts a dictation: every touch either does something or says what to do. */
@@ -117,6 +118,31 @@ class MicrophoneButtonTest {
         button.performClick(); pass(1)
         assertFalse(started())
         assertTrue(VoiceSession.state.value.message.contains("Tap a text field"))
+    }
+
+    /** A new level comes up to fifty times a second. The ring used to start over with each of them and hardly moved. */
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h914dp-xxhdpi")
+    fun theRingKeepsUpWithTheVoice() {
+        // Without this a test phone finishes every animation at once, whatever its length.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(8))
+        val button = button(keyboard = true)
+        /** How far the ring reaches from the middle of the button, in dp. */
+        fun ring(): Float {
+            val size = button.width * 2
+            val picture = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            button.draw(android.graphics.Canvas(picture).apply { translate((size - button.width) / 2f, (size - button.height) / 2f) })
+            return ((size / 2 until size).last { android.graphics.Color.alpha(picture.getPixel(it, size / 2)) > 20 } - size / 2) / button.resources.displayMetrics.density
+        }
+        fun hear(level: Float, ms: Int): Float {
+            repeat(ms / 20) { (button.parent as VoiceControlView).render(VoiceUi("recording", "live", level = level + it % 2 * 0.001f)); pass(20); ring() }
+            return ring()
+        }
+        val quiet = hear(0.05f, 400)
+        assertTrue("a loud word is there at once", hear(0.9f, 120) - quiet > 2.5f)
+        assertTrue("the ring does not collapse between two syllables", hear(0.05f, 60) - quiet > 1.5f)
+        assertEquals("it comes to rest in a pause", quiet, hear(0.05f, 800), 0.4f)
     }
 
     /** The red cross is for failures. With the text preview off, a hint used to wear it too. */

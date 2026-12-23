@@ -807,19 +807,26 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         /** Drawn in muted colours instead of with alpha, for a disc that sits over something it must not show through. */
         var dimmed = false
             set(value) { if (field == value) return; field = value; invalidate() }
+        /** What the ring shows. It leaps up with the voice and sinks slowly, so it is with every word and does not flicker between two. */
         private var meter = 0f
-        private var meterAnimation: ValueAnimator? = null
+        private var meterAt = 0L
+        /** How loud it is now. Zero is not a quiet voice: nobody listens any more. */
         var level = 0f
             set(value) {
                 if (field == value) return
-                field = value; meterAnimation?.cancel()
-                if (!isShown || !isAttachedToWindow || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) { meter = value; invalidate(); return }
-                // One animator for the whole session, retargeted on each level (ten a second while recording).
-                val animator = meterAnimation ?: ValueAnimator().apply {
-                    duration = 100; addUpdateListener { meter = it.animatedValue as Float; invalidate() }
-                }.also { meterAnimation = it }
-                animator.setFloatValues(meter, value); animator.start()
+                if (meter == field) meterAt = android.os.SystemClock.uptimeMillis()
+                field = value
+                if (value == 0f || !isShown || !isAttachedToWindow || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) meter = value
+                invalidate()
             }
+        /** A new level comes up to fifty times a second, before an animation has begun to move. So each frame goes on from where the ring is. */
+        private fun followVoice() {
+            if (meter == level) return
+            val now = android.os.SystemClock.uptimeMillis()
+            meter += (level - meter) * (1f - exp((meterAt - now) / if (level > meter) 40f else 160f))
+            meterAt = now
+            if (abs(level - meter) < 0.01f) meter = level else postInvalidateOnAnimation()
+        }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         init { contentDescription = description; isClickable = true; isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
         override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
@@ -930,7 +937,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             }
             if (kind == "lock" && listeningOnLock) {
                 val animate = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
-                val strength = if (animate) kotlin.math.sqrt(((meter - 0.03f) * 1.8f).coerceIn(0f, 1f)) else 0.35f
+                val strength = if (animate) ((meter - 0.16f) * 1.85f).coerceIn(0f, 1f) else 0.35f
                 val haloRadius = radius + strength * 3f * density
                 paint.style = Paint.Style.STROKE
                 paint.color = palette.halo
@@ -977,10 +984,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
 
         override fun onDraw(c: Canvas) {
             super.onDraw(c)
+            followVoice()
             if (compactSurface) { drawKeyboard(c); return }
             drawOverlay(c)
         }
-        override fun onDetachedFromWindow() { meterAnimation?.cancel(); super.onDetachedFromWindow() }
 
         /** The icon and disc colours, read once from the day or night palette of the context this view was built with. */
         private class InkColors(context: Context) {

@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,6 +42,17 @@ class MicrophoneTruthTest {
         assertEquals("the sound is back", "", ui.message)
         speak(1_500, peak = 0)
         assertEquals("muted in the middle", "No sound. The microphone may be muted or in use.", ui.message)
+    }
+
+    /** The ring shows loudness the way ears judge it. 3,000 of 32,767 is an ordinary voice at arm's length. */
+    @Test fun anOrdinaryVoiceFillsHalfOfTheRing() = bench {
+        start(locked = true)
+        speak(200, peak = 3_000)
+        assertEquals(0.5f, ui.level, 0.05f)
+        speak(200, peak = 200)
+        assertTrue("a quiet room hardly moves it", ui.level < 0.15f)
+        speak(200, peak = 20_000)
+        assertEquals(1f, ui.level, 0f)
     }
 
     @Test fun aQuietRoomIsNotAMutedMicrophone() = bench {
