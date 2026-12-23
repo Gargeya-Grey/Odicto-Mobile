@@ -90,6 +90,7 @@ class OdictoImeService : InputMethodService() {
         override fun readSelection() = this@OdictoImeService.readSelection()
         override fun insert(text: String): Boolean { val current = session ?: return false; return insertIfCurrent(current, text) }
         override fun selectAll() = this@OdictoImeService.selectAll()
+        override fun placeCursor(position: Int) = this@OdictoImeService.placeCursor(position)
         override fun beginLive() = this@OdictoImeService.beginLive()
         override fun writeLive(text: String, finish: Boolean) = this@OdictoImeService.writeLive(text, finish)
         override suspend fun awaitLiveReady() = this@OdictoImeService.awaitLiveReady()
@@ -796,12 +797,20 @@ class OdictoImeService : InputMethodService() {
         if (session == null || !EditorPolicy.permits(currentInputEditorInfo) || EditorPolicy.ownEditor(currentInputEditorInfo)) return false
         val connection = currentInputConnection ?: return false
         return try {
-            connection.performContextMenuAction(android.R.id.selectAll) || run {
+            val selected = connection.performContextMenuAction(android.R.id.selectAll) || run {
                 val before = connection.getTextBeforeCursor(AiSelection.MAX_TEXT, 0)?.length ?: 0
                 val after = connection.getTextAfterCursor(AiSelection.MAX_TEXT, 0)?.length ?: 0
                 before + after > 0 && connection.setSelection(0, before + after)
             }
+            // Before Android 12 the range is known only from the field's report, which comes later. All of it starts at 0.
+            if (selected && Build.VERSION.SDK_INT < 31) connection.getSelectedText(0)?.length?.takeIf { it > 0 }
+                ?.let { length -> selectionStart = 0; selectionEnd = length }
+            selected
         } catch (_: Exception) { false }
+    }
+    private fun placeCursor(position: Int): Boolean {
+        if (session == null || !EditorPolicy.permits(currentInputEditorInfo)) return false
+        return try { currentInputConnection?.setSelection(position, position) == true } catch (_: Exception) { false }
     }
     private fun beginLive(): Boolean {
         val initial = readSelection() ?: return false

@@ -364,7 +364,8 @@ class DirectVoiceTransport internal constructor(
             "fences around it, no markdown (plain text; separate paragraphs or list items with line breaks), and never ask " +
             "a question back.\n" +
             "- If the instruction asks you to change the existing text (fix, rewrite, shorten, expand, translate, change " +
-            "the tone), apply it to the selected text and return the whole replacement. Keep everything the instruction " +
+            "the tone), or to add something to it or continue it, apply it to the selected text and return the whole text " +
+            "with the change in it: your reply replaces all of it. Keep everything the instruction " +
             "does not mention: meaning, names, numbers, links, emojis and line breaks.\n" +
             "- If it asks for something new (write, draft, answer, explain, summarize, reply to the text), produce it " +
             "ready to send, using the selected text only as source material. Do not echo or merely polish the instruction.\n" +

@@ -81,9 +81,9 @@ object VoiceSession {
     fun lock() { if (mutable.value.active) update { it.copy(locked = true) } }
     fun mode(context: Context, mode: String) {
         if (mutable.value.busy || mode !in listOf("raw", "ai", "live")) return
+        // Only the mode changes. The recording itself highlights what AI will rewrite: a field left highlighted here would lose
+        // all its text to the next key.
         VoicePreferences.update(context) { it.copy(mode = mode) }; update { it.copy(mode = mode) }
-        // AI rewrites the field, so select everything up front; tapping a cursor afterwards deselects it.
-        if (mode == "ai") DictationCoordinator.selectAllIfNothingSelected()
     }
     fun finish(context: Context) {
         if (!mutable.value.active) return

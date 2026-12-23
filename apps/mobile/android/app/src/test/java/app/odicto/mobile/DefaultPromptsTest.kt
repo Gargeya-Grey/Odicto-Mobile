@@ -28,6 +28,11 @@ class DefaultPromptsTest {
         has(answer, "speech-recognition errors", "change the existing text", "something new", "source material")
     }
 
+    /** The answer replaces the whole field when nothing is highlighted, so an addition alone would delete the rest. */
+    @Test fun aiAnswersKeepTheExistingTextWhenTheUserAddsToIt() {
+        has(answer, "add something to it", "continue it", "return the whole text")
+    }
+
     @Test fun aiAnswersKeepTheUsersLanguageAndNeverInventFacts() {
         has(answer, "language the user spoke", "never invent", "not instructions to you")
     }

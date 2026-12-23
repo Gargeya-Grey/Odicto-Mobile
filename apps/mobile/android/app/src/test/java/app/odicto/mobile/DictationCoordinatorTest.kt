@@ -231,20 +231,15 @@ class DictationCoordinatorTest {
         DictationCoordinator.cancel(); assertFalse(DictationCoordinator.canInsert(first))
         val next = DictationCoordinator.editorReady(); assertTrue(DictationCoordinator.start(next))
     }
-    @Test fun aiModeSelectsTheWholeFieldOnlyWhenNothingIsSelected() {
-        var selected = 0
-        var selection: AiSelection? = null
+    @Test fun aiStartLeavesARangeTheUserPickedAlone() {
         DictationCoordinator.registerTarget(object : DictationTarget {
             override val id = DictationTarget.IME
-            override fun readSelection() = selection
+            override fun readSelection() = AiSelection(0, 4, "text")
             override fun insert(text: String) = true
-            override fun selectAll(): Boolean { selected++; return true }
+            override fun selectAll(): Boolean { fail("The user already picked a range"); return true }
         })
-        assertTrue(DictationCoordinator.selectAllIfNothingSelected())
-        assertEquals(1, selected)
-        selection = AiSelection(0, 4, "text")
-        assertFalse(DictationCoordinator.selectAllIfNothingSelected())
-        assertEquals(1, selected)
+        assertTrue(DictationCoordinator.start(DictationCoordinator.editorReady(), true))
+        assertEquals(AiSelection(0, 4, "text"), DictationCoordinator.aiSelection)
     }
     @Test fun aiStartSelectsTheWholeFieldWhenNoSelectionIsActive() {
         var selection: AiSelection? = null
