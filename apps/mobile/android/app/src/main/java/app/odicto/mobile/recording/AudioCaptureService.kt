@@ -74,9 +74,10 @@ class AudioCaptureService : Service() {
         // Promote before any validation: a startForegroundService() launch that never reaches
         // startForeground kills the process with ForegroundServiceDidNotStartInTimeException.
         try { startForeground(17, NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle("Odicto voice typing").setContentText("The microphone is on only while you record.").setOngoing(true).addAction(0, "Cancel", cancel).build()) }
-        catch (_: Exception) { error("Android blocked recording. Use the keyboard mic."); return }
+        // Since Android 14 a missing microphone permission already ends here.
+        catch (_: Exception) { error(if (microphoneAllowed()) "Android blocked recording. Use the keyboard mic." else NOT_ALLOWED); return }
         if (!VoiceSession.owns(operation)) { ended = true; shutdown(); return }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { error("Allow microphone access in Odicto."); return }
+        if (!microphoneAllowed()) { error(NOT_ALLOWED); return }
         // Capture before the provider handshake: the microphone goes live with the request so the first
         // words are buffered rather than lost, and the control stops showing "Connecting…".
         if (!startCapture()) return
@@ -117,6 +118,7 @@ class AudioCaptureService : Service() {
             catch (_: Exception) { error("Cannot connect. Check your connection and voice settings.") }
         }
     }
+    private fun microphoneAllowed() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     /** [number] counts the texts up to and including this event. */
     private suspend fun receive(text: String, number: Int) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
@@ -175,39 +177,11 @@ class AudioCaptureService : Service() {
             backlog = AudioBacklog(CaptureTail.backlogFrames(frameBytes))
             if (verbose) android.util.Log.i(TAG, "capture start->mic=${SystemClock.uptimeMillis() - startedAt}ms mode=$mode frameBytes=$frameBytes")
             capture = scope.launch(Dispatchers.IO) {
-                val buffer = ByteArray(frameBytes)
-                var dropping = false
                 val ending = EndingVoice()
                 try {
-                    while (isActive && !ended) {
-                        val count = audio.read(buffer, 0, CaptureTail.nextRead(buffer.size, framesRead, stopFrame))
-                        if (count <= 0) {
-                            if (!finishing && !ended) withContext(Dispatchers.Main) { error("Microphone interrupted. Try again.") }
-                            break
-                        }
-                        audioBytes += count; framesRead += count / 2
-                        // Frames queue in memory until the provider handshake finishes, then replay in order.
-                        val sent = if (transportReady) flushBacklog() && sendFrame(buffer, count) else backlog.add(buffer.copyOf(count))
-                        // A transient stall must not kill a long dictation: skip the frame and keep the
-                        // session alive. A transport that is truly gone reports its own failure event.
-                        if (!sent && transportReady && !dropping && !finishing) { dropping = true; withContext(Dispatchers.Main) { updateVoice { it.copy(message = "Connection is slow. Some audio may be missing.") } } }
-                        if (sent) dropping = false
-                        // Nothing is buffering into a provider that never connected; the timeout is the bound.
-                        if (!sent && !transportReady && backlog.isFull) { withContext(Dispatchers.Main) { error("Connection timed out. Try again.") }; break }
-                        var peak = 0
-                        for (i in 0 until count - 1 step 2) peak = maxOf(peak, abs(((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 255)).toShort().toInt()))
-                        if (peak > maxPeak) maxPeak = peak
-                        ending.add(buffer, count)
-                        // The meter must never hold up the next read: a stalled main thread would overrun the microphone.
-                        if (!finishing) levels.offer((peak / 10000f).coerceIn(0f, 1f))
-                        // The finger often lifts before the last word has ended: read on while it still sounds.
-                        if (finishing) stopFrame = ending.extend(framesRead, stopFrame)
-                        if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break
-                        if (audioBytes >= WARNING_BYTES && audioBytes - count < WARNING_BYTES) scope.launch { warnOfLimit() }
-                        if (audioBytes >= LIMIT_BYTES) { withContext(Dispatchers.Main) { if (VoiceSession.owns(operation)) VoiceSession.finish(this@AudioCaptureService, "Time limit reached. Finishing…") }; break }
-                    }
+                    val resumeMusic = pauseMusic(this@AudioCaptureService)
                     // The microphone stops the moment the loop ends: the wait for a slow handshake below records nothing.
-                    try { audio.stop() } catch (_: Exception) {}
+                    try { listen(audio, ByteArray(frameBytes), ending) } finally { try { audio.stop() } catch (_: Exception) {}; resumeMusic() }
                     // A release can land before the handshake finished: hold on briefly so the words that
                     // were already captured still reach the provider instead of being discarded.
                     if (!ended && backlog.isNotEmpty) flushWhenReady()
@@ -218,13 +192,56 @@ class AudioCaptureService : Service() {
         } catch (_: Exception) { error("Microphone unavailable. Check permissions."); false }
     }
 
-    /** Nobody should be cut off in the middle of a sentence. */
-    private suspend fun warnOfLimit() {
-        val left = "${(LIMIT_BYTES - WARNING_BYTES) / BYTES_PER_SECOND} seconds left"
-        if (!finishing) updateVoice { it.copy(message = left) }
-        delay(5_000)
-        updateVoice { if (it.message == left) it.copy(message = "") else it }
+    private suspend fun CoroutineScope.listen(audio: AudioRecord, buffer: ByteArray, ending: EndingVoice) {
+        var zeros = 0L
+        while (isActive && !ended) {
+            val count = audio.read(buffer, 0, CaptureTail.nextRead(buffer.size, framesRead, stopFrame))
+            if (count <= 0) {
+                if (!finishing && !ended) withContext(Dispatchers.Main) { error("Microphone interrupted. Try again.") }
+                break
+            }
+            audioBytes += count; framesRead += count / 2
+            // Frames queue in memory until the provider handshake finishes, then replay in order.
+            val sent = if (transportReady) flushBacklog() && sendFrame(buffer, count) else backlog.add(buffer.copyOf(count))
+            // A transient stall must not kill a long dictation: skip the frame and keep the
+            // session alive. A transport that is truly gone reports its own failure event.
+            slow.show(!sent && transportReady)
+            // Nothing is buffering into a provider that never connected; the timeout is the bound.
+            if (!sent && !transportReady && backlog.isFull) { withContext(Dispatchers.Main) { error("Connection timed out. Try again.") }; break }
+            var peak = 0
+            for (i in 0 until count - 1 step 2) peak = maxOf(peak, abs(((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 255)).toShort().toInt()))
+            if (peak > maxPeak) maxPeak = peak
+            zeros = if (peak == 0) zeros + count else 0
+            muted.show(zeros >= MUTED_BYTES)
+            ending.add(buffer, count)
+            // The meter must never hold up the next read: a stalled main thread would overrun the microphone.
+            if (!finishing) levels.offer((peak / 10000f).coerceIn(0f, 1f))
+            // The finger often lifts before the last word has ended: read on while it still sounds.
+            if (finishing) stopFrame = ending.extend(framesRead, stopFrame)
+            if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break
+            // Nobody should be cut off in the middle of a sentence.
+            limit.show(audioBytes in WARNING_BYTES until WARNING_BYTES + 5 * BYTES_PER_SECOND)
+            if (audioBytes >= LIMIT_BYTES) { withContext(Dispatchers.Main) { if (VoiceSession.owns(operation)) VoiceSession.finish(this@AudioCaptureService, "Time limit reached. Finishing…") }; break }
+        }
     }
+
+    /** A line that the user sees for as long as its reason lasts. The capture thread decides, and never waits for the screen. */
+    private inner class Warning(private val text: String) {
+        private var shown = false
+        fun show(now: Boolean) {
+            if (now == shown) return
+            shown = now
+            scope.launch { updateVoice { when {
+                it.phase != "recording" -> it
+                now -> it.copy(message = text)
+                it.message == text -> it.copy(message = "")
+                else -> it
+            } } }
+        }
+    }
+    private val slow = Warning("Connection is slow. Some audio may be missing.")
+    private val muted = Warning(MUTED)
+    private val limit = Warning("${(LIMIT_BYTES - WARNING_BYTES) / BYTES_PER_SECOND} seconds left")
 
     private fun sendFrame(bytes: ByteArray, count: Int): Boolean = transport?.sendAudio(bytes, count) == true
 
@@ -250,7 +267,7 @@ class AudioCaptureService : Service() {
         scope.launch {
             capture?.join(); try { audio.stop() } catch (_: Exception) {}; audio.release(); if (recorder === audio) recorder = null
             // A muted microphone gives pure zeros: say so here rather than transcribe silence.
-            if (CaptureTail.digitalSilence(VoiceSession.state.value.mode, maxPeak)) { error("No speech heard. Try again."); return@launch }
+            if (CaptureTail.digitalSilence(VoiceSession.state.value.mode, maxPeak)) { error(if (maxPeak == 0 && audioBytes >= MUTED_BYTES) MUTED else "No speech heard. Try again."); return@launch }
             sendFinish()
         }
         // A stalled read (an audio route change, say) would never reach the tail check: stopping the recorder wakes it.
@@ -330,6 +347,13 @@ class AudioCaptureService : Service() {
         /** The longest recording: what one request to a provider may carry. */
         private const val LIMIT_BYTES = 295 * BYTES_PER_SECOND
         private const val WARNING_BYTES = 265 * BYTES_PER_SECOND
+        /**
+         * Android gives an app pure zeros when the microphone is switched off or another app has it. A microphone that works is
+         * never that quiet, not even in a silent room, but it may need a moment to open.
+         */
+        private const val MUTED_BYTES = BYTES_PER_SECOND * 6 / 5
+        private const val MUTED = "No sound. The microphone may be muted or in use."
+        private const val NOT_ALLOWED = "Open Odicto and allow the microphone."
         /** How a recording reaches its provider. Only a test puts something else here. */
         internal var connection = VoiceTransportFactory { config, operation, editor, event, log -> DirectVoiceTransport(config, operation, editor, event, log = log) }
     }
