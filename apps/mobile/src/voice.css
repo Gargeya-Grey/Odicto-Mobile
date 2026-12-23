@@ -1456,6 +1456,34 @@ textarea.voice-input {
 .voice-page-title .voice-info-text {
   margin-top: 6px;
 }
+.voice-key-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 18px;
+  list-style: decimal;
+  color: var(--v-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+/* A link inside a sentence: the padding makes a 48 px target without moving the line. */
+.voice-key-page {
+  padding: 14px 4px;
+  margin: 0 -4px;
+  color: var(--v-accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.voice-key-error {
+  margin-top: 8px;
+  color: var(--v-danger);
+  font-size: 13px;
+  line-height: 18px;
+}
+.voice-input[aria-invalid='true'] {
+  border-color: var(--v-danger);
+}
 .voice-key-actions {
   display: flex;
   justify-content: flex-end;

@@ -137,6 +137,11 @@ describe('Settings topics', () => {
     expect(html.match(/class="voice-chip">Saved</g)).toHaveLength(3);
   });
 
+  it('shows the steps and the page of the provider only with the open field', () => {
+    expect(page('keys')).not.toContain('voice-key-steps');
+    expect(page('keys')).not.toContain('href=');
+  });
+
   it('puts the speech choices on one page and names a missing key there', () => {
     const html = page('speech', { speechProvider: 'groq' });
     for (const row of [

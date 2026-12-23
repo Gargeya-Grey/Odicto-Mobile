@@ -6,6 +6,8 @@ import app.odicto.mobile.ime.Haptics
 import app.odicto.mobile.network.HttpClients
 import app.odicto.mobile.network.GeminiCatalogException
 import app.odicto.mobile.network.GeminiModelCatalog
+import app.odicto.mobile.network.KeyCheck
+import app.odicto.mobile.network.KeyCheckResult
 import app.odicto.mobile.overlay.VoiceOverlayController
 import app.odicto.mobile.storage.*
 import com.getcapacitor.*
@@ -133,6 +135,22 @@ class VoicePlugin : Plugin() {
             call.reject("Could not load Gemini models. Try again.")
         }
     } }
+    /** Seam for tests; production asks the provider. */
+    internal var keyCheck: (String, String) -> KeyCheckResult = { provider, key -> KeyCheck().check(provider, key) }
+    /** Asks the key's own provider whether a key the user is about to save works. Nothing is stored here. */
+    @PluginMethod fun checkKey(call: PluginCall) {
+        val provider = call.getString("provider").orEmpty()
+        val key = call.getString("key")?.trim().orEmpty()
+        if (provider !in KeyCheck.PROVIDERS) { call.reject("Unsupported provider"); return }
+        if (key.isEmpty()) { call.reject("Enter a key"); return }
+        scope.launch {
+            // An error's own message can quote the key, so it is never passed on.
+            try {
+                val result = withContext(Dispatchers.IO) { keyCheck(provider, key) }
+                call.resolve(JSObject().put("verdict", result.verdict.wire).put("message", result.message))
+            } catch (_: Exception) { call.reject("Could not test the key") }
+        }
+    }
     @PluginMethod fun save(call: PluginCall) {
         if (VoiceSession.state.value.busy) { call.reject("Finish recording before changing settings"); return }
         val suppliedLiveProvider = call.data.opt("liveProvider")

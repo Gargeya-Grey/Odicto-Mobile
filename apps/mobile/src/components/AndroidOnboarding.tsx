@@ -28,6 +28,7 @@ export function AndroidOnboarding({
   onRefresh = () => undefined,
   note = true,
   heading = true,
+  keys,
 }: {
   status?: OnboardingStatus | null;
   onRefresh?: () => Promise<void> | void;
@@ -35,6 +36,8 @@ export function AndroidOnboarding({
   note?: boolean;
   /** Show the "Android setup" label. Off where the page title already says it. */
   heading?: boolean;
+  /** Home's last required step: the provider key, without which no dictation works. */
+  keys?: { ready: boolean; label: string; open: () => void };
 }) {
   const [optionalOpen, setOptionalOpen] = useState(false);
   if (!onboarding.supported) return null;
@@ -68,6 +71,15 @@ export function AndroidOnboarding({
       run: onboarding.showKeyboardPicker,
     },
   ];
+  if (keys) {
+    steps.push({
+      key: 'provider-key',
+      ready: keys.ready,
+      label: keys.label,
+      action: 'Add',
+      run: async () => keys.open(),
+    });
+  }
   if (overlaySupported) {
     steps.push(
       {

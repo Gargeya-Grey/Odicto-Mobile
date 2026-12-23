@@ -39,6 +39,26 @@ describe('describeHomeStatus', () => {
       action: 'resume',
     });
   });
+  it('is not ready without the key that the mode needs, and opens the API keys', () => {
+    const ready = summarizeReadiness(live, base);
+    expect(describeHomeStatus(ready, ['Gemini'])).toEqual({
+      tone: 'setup',
+      line: 'Add your Gemini key',
+      action: 'key',
+    });
+    expect(describeHomeStatus(ready, ['Groq', 'OpenRouter'])?.line).toBe(
+      'Add your Groq and OpenRouter keys',
+    );
+  });
+  it('asks for the keyboard and the microphone before the key, and lets a pause stand', () => {
+    const at = (status: Partial<OnboardingStatus>, settings = live) =>
+      describeHomeStatus(summarizeReadiness(settings, { ...base, ...status }), [
+        'Gemini',
+      ]);
+    expect(at({ microphone: false })?.action).toBe('fix');
+    expect(at({ imeSelected: false })?.action).toBe('fix');
+    expect(at({}, { enabled: true, paused: true })?.action).toBe('resume');
+  });
   it('names the missing keyboard step, then the microphone', () => {
     expect(statusFor({ imeEnabled: false, imeSelected: false })?.line).toBe(
       'Enable the Odicto keyboard',

@@ -51,6 +51,11 @@ export type OpenRouterModel = {
   contextLength: number;
   reasoning: boolean;
 };
+/** One question to a provider: does this key work? `rejected` means the provider says the key is wrong. */
+export type KeyCheck = {
+  provider: 'gemini' | 'groq' | 'openrouter' | 'openai';
+  result: { verdict: 'works' | 'rejected' | 'unknown'; message: string };
+};
 export type GeminiModel = { id: string; name: string };
 export type HistoryItem = {
   id: string;
@@ -65,6 +70,11 @@ export type OdictoVoicePlugin = {
   status(): Promise<VoiceSettings>;
   openrouterModels(): Promise<{ models: OpenRouterModel[] }>;
   geminiModels(): Promise<{ models: GeminiModel[] }>;
+  /** Asks the key's own provider whether the key works. Stores nothing. */
+  checkKey(request: {
+    provider: KeyCheck['provider'];
+    key: string;
+  }): Promise<KeyCheck['result']>;
   save(
     settings: Partial<VoiceSettings> & {
       geminiKey?: string;
