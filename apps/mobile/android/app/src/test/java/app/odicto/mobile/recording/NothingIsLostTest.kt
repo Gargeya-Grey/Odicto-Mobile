@@ -152,10 +152,10 @@ class NothingIsLostTest {
         speak(500); release()
         answer("I will be there at six.")
         assertEquals("Dearest Anna, I will be", field.text)
-        assertEquals(DeliveryOutcome.REJECTED_STALE, ui.delivery)
+        assertEquals(DeliveryOutcome.TYPING_STOPPED, ui.delivery)
         assertEquals("I will be there at six.", ui.finalText)
         assertTrue(ui.message, ui.message.startsWith("Typing stopped early · Copy has all your words"))
-        assertEquals(listOf("I will be there at six."), history().map { it.text })
+        assertEquals("a part of it stands in the field", listOf("I will be there at six." to "typing_stopped"), history().map { it.text to it.outcome })
     }
 
     @Test fun leavingTheFieldDuringLiveKeepsEveryWord() = bench(mode = "live") {

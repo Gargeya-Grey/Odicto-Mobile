@@ -92,7 +92,7 @@ class DictationCoordinatorTest {
         DictationCoordinator.editorClosed(); DictationCoordinator.editorReady()
         assertFalse(DictationCoordinator.stream(session, "private"))
         DictationCoordinator.process(session)
-        assertEquals(DeliveryOutcome.REJECTED_STALE, DictationCoordinator.deliver(session, "private"))
+        assertEquals(DeliveryOutcome.TYPING_STOPPED, DictationCoordinator.deliver(session, "private"))
     }
     @Test fun aiReplacesOnlyTheOriginalSelectionAndClearsContext() {
         val selection = AiSelection(4, 9, "hello")
@@ -214,7 +214,7 @@ class DictationCoordinatorTest {
         connection = Any()
         assertFalse(DictationCoordinator.stream(session, "partial"))
         DictationCoordinator.process(session)
-        assertEquals(DeliveryOutcome.REJECTED_STALE, DictationCoordinator.deliver(session, "result"))
+        assertEquals(DeliveryOutcome.TYPING_STOPPED, DictationCoordinator.deliver(session, "result"))
     }
     @After fun reset() { DictationCoordinator.cancel(); DictationCoordinator.unregisterTarget(DictationTarget.IME) }
     @Test fun repeatedRecordingsWorkWithoutRefocusing() {

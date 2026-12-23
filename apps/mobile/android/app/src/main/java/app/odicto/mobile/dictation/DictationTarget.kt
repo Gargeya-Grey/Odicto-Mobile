@@ -1,7 +1,16 @@
 package app.odicto.mobile.dictation
 
 /** Insertion channel for a dictation session: the Odicto IME, the only one. */
-enum class DeliveryOutcome { CONFIRMED, ACCEPTED_UNVERIFIED, REJECTED_STALE }
+enum class DeliveryOutcome {
+    /** The field showed the words. */
+    CONFIRMED,
+    /** They were sent to the app, and nothing proves that they are there. */
+    ACCEPTED_UNVERIFIED,
+    /** Refused before anything was sent. The field holds none of them. */
+    REJECTED_STALE,
+    /** Live was refused its last words. The field can hold the part that was typed before. */
+    TYPING_STOPPED,
+}
 
 interface DictationTarget {
     val identity: Any get() = this

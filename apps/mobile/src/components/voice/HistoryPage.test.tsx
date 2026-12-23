@@ -62,13 +62,16 @@ describe('History', () => {
           entry('b', 'accepted_unverified'),
           entry('c', 'incomplete'),
           entry('d', 'rejected_stale'),
+          entry('e', 'typing_stopped'),
         ],
         failed: false,
       },
     });
-    expect(html.match(/class="voice-badge"/g)).toHaveLength(2);
+    expect(html.match(/class="voice-badge"/g)).toHaveLength(3);
     expect(html).toContain('data-outcome="incomplete">Incomplete<');
     expect(html).toContain('data-outcome="rejected_stale">Not inserted<');
+    // Live had put a part of it in the field.
+    expect(html).toContain('data-outcome="typing_stopped">Typing stopped<');
     expect(html).not.toContain('Saved');
   });
 

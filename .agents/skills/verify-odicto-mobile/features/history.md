@@ -4,7 +4,7 @@ The History tab lists what the user dictated, on this phone only. Each entry can
 
 ## Sub-features
 
-- `history-list` shows the newest 200 dictations, newest first, with the time, and a small label when the text did not go in or the dictation was cut short. No label is no claim that it went in: the line beside the microphone says at once when the field never showed the words.
+- `history-list` shows the newest 200 dictations, newest first, with the time, and a small label when the text did not go in (`Not inserted`), only a part of it did (`Typing stopped`), or the dictation was cut short (`Incomplete`). No label is no claim that it went in: the line beside the microphone says at once when the field never showed the words.
 - `history-search` filters by the text of the entries. Nothing leaves the phone.
 - `history-delete` removes one entry: **Edit** in the title row turns each copy button into a delete button. **Done** turns it back. With more than 200 entries an older one moves up.
 - `history-clear` removes every entry, also the ones older than the 200 on the page: **Edit**, then **Delete all**, which asks in the same place.

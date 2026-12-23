@@ -61,13 +61,13 @@ class KeyboardStatusPresentationTest {
     }
 
     @Test fun theEndOfADictationSaysWhatHappenedAndWhatToDo() {
-        fun summary(outcome: DeliveryOutcome, mode: String = "raw") = KeyboardStatusPresentation().apply {
-            voice(VoiceUi(phase = "done", mode = mode, resultId = "one", finalText = "synthetic", message = "longer text", delivery = outcome), "one", 0, 3000)
+        fun summary(outcome: DeliveryOutcome) = KeyboardStatusPresentation().apply {
+            voice(VoiceUi(phase = "done", resultId = "one", finalText = "synthetic", message = "longer text", delivery = outcome), "one", 0, 3000)
         }.current(0)!!.summary
         assertEquals("Text inserted", summary(DeliveryOutcome.CONFIRMED))
         assertEquals("Text missing? Tap Copy", summary(DeliveryOutcome.ACCEPTED_UNVERIFIED))
         assertEquals("Not inserted · Tap Copy", summary(DeliveryOutcome.REJECTED_STALE))
-        assertEquals("Live had typed a part already", "Typing stopped · Tap Copy", summary(DeliveryOutcome.REJECTED_STALE, "live"))
+        assertEquals("Live had typed a part already", "Typing stopped · Tap Copy", summary(DeliveryOutcome.TYPING_STOPPED))
     }
 
     @Test fun newActionsAndTerminalTransitionsGetTheirOwnAccessibleDeadline() {

@@ -60,7 +60,10 @@ export type GeminiModel = { id: string; name: string };
 export type HistoryItem = {
   id: string;
   text: string;
-  /** `confirmed`, `accepted_unverified`, `rejected_stale` or `incomplete`. */
+  /**
+   * `confirmed`, `accepted_unverified`, `rejected_stale`, `typing_stopped` (Live
+   * had typed a part) or `incomplete`.
+   */
   outcome: string;
   createdAt: number;
 };

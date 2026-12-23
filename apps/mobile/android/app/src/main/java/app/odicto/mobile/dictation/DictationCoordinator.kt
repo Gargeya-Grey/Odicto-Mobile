@@ -65,6 +65,7 @@ object DictationCoordinator {
         if (operation != session || operationId != requestId) return DeliveryOutcome.REJECTED_STALE
         val target = target()
         val selection = aiSelection
+        val refused = if (live) DeliveryOutcome.TYPING_STOPPED else DeliveryOutcome.REJECTED_STALE
         // Once the app was asked to write, an error no longer means that nothing was written.
         var asked = false
         val outcome = try {
@@ -72,16 +73,16 @@ object DictationCoordinator {
             // read is still selected. Its own highlight causes a report too, and that one must not count as a change.
             val moved = if (selection == null) !live && target?.selectionVersion != requestSelectionVersion
                 else selectionChanged || !selection.matches(target?.readSelection())
-            if (!canInsert(session) || target !== requestTarget || target?.identity != requestIdentity || moved) DeliveryOutcome.REJECTED_STALE
+            if (!canInsert(session) || target !== requestTarget || target?.identity != requestIdentity || moved) refused
             else {
                 asked = true
-                if (live) { if (liveTarget?.writeLive(text, true) == true) DeliveryOutcome.ACCEPTED_UNVERIFIED else DeliveryOutcome.REJECTED_STALE }
-                else target?.deliver(text) ?: DeliveryOutcome.REJECTED_STALE
+                if (live) { if (liveTarget?.writeLive(text, true) == true) DeliveryOutcome.ACCEPTED_UNVERIFIED else refused }
+                else target?.deliver(text) ?: refused
             }
-        } catch (_: Exception) { if (asked) DeliveryOutcome.ACCEPTED_UNVERIFIED else DeliveryOutcome.REJECTED_STALE }
+        } catch (_: Exception) { if (asked) DeliveryOutcome.ACCEPTED_UNVERIFIED else refused }
         deliveredId = operationId
         mutableState.value = DeliveryResult(session, operationId, outcome)
-        release(nothingWritten = outcome == DeliveryOutcome.REJECTED_STALE)
+        release(nothingWritten = outcome == refused)
         return outcome
     }
 

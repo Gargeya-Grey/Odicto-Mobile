@@ -1270,7 +1270,7 @@ textarea.voice-input {
   line-height: 18px;
   color: var(--v-muted);
 }
-/* Outcome micro-badges, only for what did not reach the field: amber incomplete, muted not inserted. */
+/* Outcome micro-badges, only for what did not go in whole: amber incomplete, muted for the rest. */
 .voice-badge {
   display: inline-flex;
   align-items: center;

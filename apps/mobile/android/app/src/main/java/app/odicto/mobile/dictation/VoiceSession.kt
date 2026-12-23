@@ -54,8 +54,8 @@ object VoiceSession {
             message = when (outcome) {
                 DeliveryOutcome.CONFIRMED -> "Text inserted"
                 DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Check the field · Tap Copy if the text is missing"
-                DeliveryOutcome.REJECTED_STALE -> if (it.mode == "live") "Typing stopped early · Copy has all your words"
-                    else "The field changed, so nothing was typed · Copy your text"
+                DeliveryOutcome.REJECTED_STALE -> "The field changed, so nothing was typed · Copy your text"
+                DeliveryOutcome.TYPING_STOPPED -> "Typing stopped early · Copy has all your words"
             }) }
     }
     fun historyPersisted(id: String, saved: Boolean) {
