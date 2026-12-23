@@ -173,12 +173,15 @@ class RetryTest {
         assertEquals("", field.text)
     }
 
-    @Test fun deletingTheDictationErasesItsSoundEvenWhenAnotherOneCameAfterIt() = bench {
-        failedDictation()
+    @Test fun deletingTheDictationErasesItsSoundAndItsTextEvenWhenAnotherOneCameAfterIt() = bench(mode = "live") {
+        start(); speak(1_000)
+        provider.tell("interim", "I will"); pass(50)
+        release(); fails(offline)
         val sound = kept!!.sound; val id = kept!!.operation
         // Live refused a field: a new dictation that never began, and the old recording stays.
         VoiceSession::class.java.getDeclaredField("operationId").apply { isAccessible = true }.set(VoiceSession, "another dictation")
         VoiceSession.forget(id)
+        assertEquals("", ui.finalText + ui.interim)
         assertNull(kept)
         assertEquals(0L, sound.bytes)
         assertFalse(ui.canRetry)
@@ -211,6 +214,28 @@ class RetryTest {
         assertEquals("I will be there at five", ui.finalText + ui.interim)
         assertEquals(listOf("I will be there at five"), history().map { it.text })
         retry(); fails(offline)
+        assertEquals("I will be there at five", ui.finalText + ui.interim)
+    }
+
+    @Test fun theWordsStayInCopyWhenTheTimeRanOutWhileThePhoneSlept() = bench(mode = "live") {
+        start(); speak(1_000)
+        provider.tell("interim", "I will be there at five"); pass(50)
+        release(); fails(offline)
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(11))
+        tapRetry()
+        assertEquals("The recording is no longer kept. Please speak again.", ui.message)
+        assertFalse(ui.canRetry)
+        assertNull(kept)
+        assertEquals("I will be there at five", ui.finalText + ui.interim)
+    }
+
+    @Test fun aRetryThatAndroidInterruptsTakesNoWordsAway() = bench(mode = "live") {
+        start(); speak(1_000)
+        provider.tell("interim", "I will be there at five"); pass(50)
+        release(); fails(offline)
+        retry(); provider.tell("interim", "I will"); pass(50)
+        service.onDestroy()
+        assertTrue(ui.canRetry)
         assertEquals("I will be there at five", ui.finalText + ui.interim)
     }
 

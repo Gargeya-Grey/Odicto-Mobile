@@ -209,7 +209,7 @@ class AudioCaptureService : Service() {
      * same as after a release.
      */
     private fun replay(): Boolean {
-        val recording = VoiceSession.takeKept() ?: run { error("The recording is no longer kept. Please speak again."); return false }
+        val recording = VoiceSession.takeKept() ?: run { error(VoiceSession.NO_LONGER_KEPT); return false }
         again = recording; sound = recording.sound; typingStopped = recording.partlyTyped
         audioBytes = sound.bytes; releasedAt = SystemClock.uptimeMillis(); finishing = true
         capture = scope.launch(Dispatchers.IO) {
@@ -364,11 +364,9 @@ class AudioCaptureService : Service() {
         ended = true
         // A retry can understand less than the time before. The longer text stays in Copy and in the history.
         val earlier = again?.takeUnless { VoiceSession.deletedWhileSent(operation) }?.words.orEmpty()
-        val understood = wordsSoFar()
         if (keep) keepSound()
-        val less = earlier.length > understood.length
-        if (less) updateVoice { it.copy(finalText = earlier, interim = "") }
-        val text = if (less) "" else understood
+        updateVoice { it.atLeast(earlier) }
+        val text = VoiceSession.state.value.words
         VoiceSession.fail(message)
         scope.launch {
             try { if (text.isNotBlank()) withContext(Dispatchers.IO) { HistoryDatabase.open(this@AudioCaptureService).history().save(HistoryEntry(operation.ifBlank { UUID.randomUUID().toString() }, text, text, "incomplete", System.currentTimeMillis())) } }
@@ -376,11 +374,10 @@ class AudioCaptureService : Service() {
             finally { shutdown() }
         }
     }
-    private fun wordsSoFar() = VoiceSession.state.value.let { listOf(it.finalText, it.interim).filter { part -> part.isNotBlank() }.joinToString(" ") }
     /** The recording outlives this service, in [VoiceSession], until the user retries it or its time is over. */
     private fun keepSound() {
         if (sound.bytes < KeptRecording.MIN_BYTES || again == null && maxPeak == 0) return
-        val words = wordsSoFar()
+        val words = VoiceSession.state.value.words
         val typed = again?.partlyTyped == true || VoiceSession.state.value.mode == "live" && words.isNotEmpty()
         val earlier = again?.words.orEmpty()
         VoiceSession.keep(KeptRecording(operation, sound, typed, again?.failedAt ?: SystemClock.elapsedRealtime(), if (earlier.length > words.length) earlier else words))

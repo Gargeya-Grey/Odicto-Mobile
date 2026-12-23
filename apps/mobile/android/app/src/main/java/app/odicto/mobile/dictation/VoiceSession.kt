@@ -26,6 +26,10 @@ data class VoiceUi(val phase: String = "idle", val mode: String = "ai", val lock
         finalText.isNotBlank() || interim.isNotBlank() -> copy(phase = "idle", message = "", locked = false, level = 0f)
         else -> VoiceUi(mode = mode, canRetry = canRetry)
     }
+    /** The words so far, as one text. */
+    val words get() = listOf(finalText, interim).filter { it.isNotBlank() }.joinToString(" ")
+    /** Shows [earlier] when more was understood then: a retry never takes words away from Copy. */
+    fun atLeast(earlier: String) = if (earlier.length > words.length) copy(finalText = earlier, interim = "") else this
     /** True when [other] differs from this state in the microphone level only (a meter tick). */
     fun sameExceptLevel(other: VoiceUi): Boolean = copy(level = other.level) == other
     fun expireResult(expectedId: String): VoiceUi = when {
@@ -104,7 +108,12 @@ object VoiceSession {
      * Sends the kept recording again, with the mode, the keys and the field of this moment and all the checks before the words are
      * written. It differs from a new dictation only in its sound, which comes from memory and not from the microphone.
      */
-    fun retry(context: Context) { kept?.let { begin(context, false, it) } }
+    fun retry(context: Context) {
+        val recording = kept ?: return
+        // Its time ran out while the phone slept. The words that were understood stay for Copy.
+        if (recording.leftMs <= 0) { eraseKept(); showError(NO_LONGER_KEPT) } else begin(context, false, recording)
+    }
+    internal const val NO_LONGER_KEPT = "The recording is no longer kept. Please speak again."
     private fun begin(context: Context, locked: Boolean, again: KeptRecording?) {
         if (mutable.value.busy || transportActive) return
         val editor = DictationCoordinator.activeEditorSession ?: return
@@ -156,9 +165,11 @@ object VoiceSession {
      * not touched.
      */
     fun forget(id: String? = null) {
+        // Live can refuse a field after a failure: the newest dictation is then another one, and the text and the sound are still of [id].
+        val shown = id == null || owns(id) || kept?.operation == id
         if (id == null || kept?.operation == id) eraseKept()
         if (id == null || resent == id) resentDeleted = true
-        if (mutable.value.busy || id != null && !owns(id)) return
+        if (mutable.value.busy || !shown) return
         previewExpiry?.cancel()
         mutable.value = VoiceUi(mode = mutable.value.mode)
     }
@@ -174,8 +185,7 @@ object VoiceSession {
     private fun showError(reason: String) {
         previewExpiry?.cancel()
         val message = if (kept == null) reason else reason.replace(TRY_AGAIN) { if (it.value.startsWith("T")) "Tap Retry." else "tap Retry." }
-        update { it.copy(phase = "error", locked = false, level = 0f, message = message, resultId = "", canRetry = kept != null,
-            finalText = if (it.finalText.isBlank() && it.interim.isBlank()) kept?.words.orEmpty() else it.finalText) }
+        update { it.copy(phase = "error", locked = false, level = 0f, message = message, resultId = "", canRetry = kept != null).atLeast(kept?.words.orEmpty()) }
         previewExpiry = previewScope.launch {
             delay(messageLifetimeMs)
             update { it.expireError(message) }
