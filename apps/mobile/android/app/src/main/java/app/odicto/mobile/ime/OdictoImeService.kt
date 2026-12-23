@@ -412,12 +412,15 @@ class OdictoImeService : InputMethodService() {
     /**
      * The window always holds the expanded keyboard; only the part from [KeyboardExpansion.contentTop]
      * down is keyboard. The host app keeps that part clear, and touches above it reach the app.
+     *
+     * A hidden window answers in the same way. Android keeps the last answer until it takes the window away, about
+     * half a second later, and an app whose field opens again before that makes room by it at once.
      */
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
-        // A hardware keyboard hides the input view while the root keeps its last bounds.
-        if (!isInputViewShown) return
         val root = inputRoot ?: return
+        // Beside a hardware keyboard Android hides the area that holds the root, while the root keeps its last bounds.
+        if ((root.parent as? View)?.visibility != View.VISIBLE) return
         val expansion = expansion ?: return
         val decor = window?.window?.decorView ?: return
         if (!root.isAttachedToWindow || root.height == 0 || decor.height == 0) return
