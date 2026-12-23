@@ -1031,7 +1031,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         // choice. Farther than that selects nothing, and the release keeps the letter already typed.
         val grace = punctCellPx() / 2f
         val inside = x >= active.left - grace && x < active.left + cellPx * active.options.size + grace &&
-            y >= holdTop(active) - grace * 2f && y < active.anchor.bottom + active.anchor.height() / 2f
+            y >= stripTop(active.anchor) - grace * 2f && y < active.anchor.bottom + active.anchor.height() / 2f
         val next = if (inside) Punctuation.indexFromLeft(active.options.size, active.left, x, cellPx) else -1
         if (next == active.index) return
         active.index = next
@@ -1050,7 +1050,12 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     private fun holdHeight(): Float = punctCellPx() * 1.25f
 
-    private fun holdTop(strip: HoldChoice): Float = (strip.anchor.top - holdHeight() - 4f * density).coerceAtLeast(2f * density)
+    /**
+     * The top of a strip for the key at [anchor]: always above the key, where the finger does not hide it. For the
+     * first row, and for the quick row, that is above this view, over the header. The parents in `ime_keyboard.xml`
+     * do not clip their children for this reason.
+     */
+    private fun stripTop(anchor: Rect): Float = anchor.top - holdHeight() - 4f * density
 
     private fun releasePrimary(event: MotionEvent) {
         if (event.flags and MotionEvent.FLAG_CANCELED != 0) {
@@ -1098,7 +1103,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     }
 
     /**
-     * Paints the pressed character inside this view. A separate popup was clipped by the IME window,
+     * Paints the pressed character from this view, above the key. A separate popup was clipped by the IME window,
      * so only a key whose bubble happened to land on the toolbar (Q) ever showed, and a later swap
      * turned that bubble into a different symbol.
      */
@@ -1222,10 +1227,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * PREVIEW_TEXT_FACTOR
         val bubbleW = (anchor.width() * PREVIEW_WIDTH_FACTOR).coerceAtLeast(PREVIEW_MIN_DP * density)
         val bubbleH = anchor.height() * PREVIEW_HEIGHT_FACTOR
-        var top = anchor.top - bubbleH + 4f * density
-        // The top row has no keys above it. Sit the bubble on the key so it stays inside the IME.
-        if (top < 2f * density) top = anchor.top + 2f * density
-        if (top + bubbleH > height - 2f * density) top = (height - bubbleH - 2f * density).coerceAtLeast(0f)
+        // Above the first row this is over the header, as a strip is (see stripTop).
+        val top = anchor.top - bubbleH + 4f * density
         var left = anchor.centerX() - bubbleW / 2f
         val maxLeft = (width - bubbleW - 2f * density).coerceAtLeast(2f * density)
         left = left.coerceIn(2f * density, maxLeft)
@@ -1245,7 +1248,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         val width = cell * strip.options.size
         val height = holdHeight()
         val left = strip.left
-        val top = holdTop(strip)
+        val top = stripTop(strip.anchor)
         drawPop(canvas, left, top, width, height, cell, strip.index)
         bubbleText.typeface = typefaceFor(context)
         bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * 1.1f
@@ -1300,13 +1303,10 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         val density = this.density
         val cell = strip.cellPx
         val width = cell * strip.options.size
-        // Nothing sits above the quick row, so its strip lies on the row itself, at the row's own height.
-        // The grid's strip floats above its key.
-        val height = if (quick) this.height - 4f * density else holdHeight()
+        val height = holdHeight()
         val left = strip.left
         val anchor = punctual?.anchor ?: return
-        var top = anchor.top - height - 4f * density
-        if (quick) top = 2f * density else if (top < 2f * density) top = 2f * density
+        val top = stripTop(anchor)
         drawPop(canvas, left, top, width, height, cell, chosen)
         bubbleText.typeface = typefaceFor(context)
         bubbleText.textSize = (GLYPH_SP[keys.keySize] ?: 17.6f) * density * 1.1f

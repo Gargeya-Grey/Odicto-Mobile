@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The root stays transparent: KeyboardExpansion paints the keyboard surface below the column's
-     drawn top, so the collapsed keyboard shows only its top row over the host app. -->
+     drawn top, so the collapsed keyboard shows only its top row over the host app.
+     Every parent of the key views leaves its children unclipped: what a held or pressed key shows is
+     drawn above the finger, which for a first row is outside the key view. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="UseAppTint"
+    android:clipChildren="false"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
     <LinearLayout
         android:id="@+id/ime_column"
+        android:clipChildren="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
@@ -17,6 +21,7 @@
 
         <LinearLayout
             android:id="@+id/ime_top_controls"
+            android:clipChildren="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
@@ -130,6 +135,7 @@
 
         <LinearLayout
             android:id="@+id/ime_typing_area"
+            android:clipChildren="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -140,6 +146,7 @@
                  this slot, so the letters stay up where a thumb can reach them. -->
             <FrameLayout
                 android:id="@+id/ime_content"
+                android:clipChildren="false"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
