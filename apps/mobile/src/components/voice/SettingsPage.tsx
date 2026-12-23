@@ -85,7 +85,7 @@ const TOPIC_TEXT: Partial<
   keys: {
     caption:
       "Your own keys, kept in this phone's secure storage. Each key goes only to its own provider.",
-    info: 'Your phone connects directly to Google (Gemini), Groq, OpenAI and OpenRouter, with no Odicto server in between. Audio stays in memory only, for the current request or the current Live session.',
+    info: 'Your phone connects directly to Google (Gemini), Groq, OpenAI and OpenRouter, with no Odicto server in between. Audio stays in memory only, for the current request or the current Live session. The recording of a failed dictation stays there for up to 10 minutes, so you can retry it.',
   },
   ai: {
     caption:

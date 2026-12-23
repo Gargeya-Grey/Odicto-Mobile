@@ -127,6 +127,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private val back = Icon(context, "back", "Collapse voice controls")
     private val cancel = Icon(context, "cancel", "Cancel recording")
     private val copy = Icon(context, "copy", "Copy available text")
+    /** Sends a failed recording again. It is there for as long as that recording is kept. */
+    private val retry = Icon(context, "retry", "Retry the last recording")
     private val pill = PillView(context, cardFill, cardStroke, dp(1).toFloat())
     private var pillReveal: ValueAnimator? = null
     /** Keyboard header only: the jade chip behind the active mode. It glides to a new mode instead of jumping. */
@@ -172,9 +174,9 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         panel.addView(status); panel.addView(preview)
         addView(pill); addView(panel); addView(indicator)
-        listOf(back, settings, raw, ai, live, lock, cancel, copy, mic).forEach { it.compactSurface = keyboard; addView(it) }
+        listOf(back, settings, raw, ai, live, lock, cancel, copy, retry, mic).forEach { it.compactSurface = keyboard; addView(it) }
         // Every control but the microphone (which animates itself while held) presses in a little and springs back.
-        listOf(back, settings, raw, ai, live, lock, cancel, copy).forEach { PressSurface.pressIn(it) }
+        listOf(back, settings, raw, ai, live, lock, cancel, copy, retry).forEach { PressSurface.pressIn(it) }
         mic.setOnClickListener {
             if (keyboard && compactKeyboard && ui.busy && !ui.active) VoiceSession.cancel(context)
             else if (ui.active) VoiceSession.finish(context)
@@ -202,6 +204,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         raw.setOnClickListener { choose("raw") }; ai.setOnClickListener { choose("ai") }; live.setOnClickListener { choose("live") }
         back.setOnClickListener { OverlayPresentation.collapse(); render(ui); feedback(HapticFeedbackConstants.CLOCK_TICK) }
         settings.setOnClickListener { if (!ui.busy) openSettings() }
+        retry.setOnClickListener { if (hasField()) VoiceSession.retry(context) else explainNoField(); feedback(HapticFeedbackConstants.CLOCK_TICK) }
         cancel.setOnClickListener { VoiceSession.cancel(context); feedback(HapticFeedbackConstants.LONG_PRESS) }
         copy.setOnClickListener {
             if (keyboard && !keyboardCopyAllowed()) {
@@ -317,6 +320,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         // Controls that fit on neither side stack above the microphone, so the microphone itself never moves.
         val stacked = optionsShown && fitSide == null &&
             overlayHeightDp >= OverlayGeometry.MIC_DP + 16 + OverlayGeometry.STACKED_ROW_DP
+        // While a failed recording can be sent again, Retry stands where Collapse does: the card and the options fold away by themselves.
+        val first = if (value.canRetry && !value.busy) retry else back
         val side = when {
             reach == 0 -> if (preferRight) OverlayGeometry.Side.RIGHT else OverlayGeometry.Side.LEFT
             fitSide != null -> fitSide
@@ -328,7 +333,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         val hasPanelSpace = overlayHeightDp >= panelHeightWanted + extra
         val placementKey = if (expanded || hasMessage || value.busy) "${micLeftDp.toInt()}/${screenWidthDp.toInt()}" else "-"
         placementMatters = placementKey != "-"
-        val signature = "${value.phase}:${value.locked}:${value.mode}:$expanded:$hasMessage:$retained:$side:$compactKeyboard:${DictationCoordinator.activeEditorSession}:${VoicePreferences.state.value.mode}:$showPreview:$explained:$shortWindow:$hasPanelSpace:$placementKey"
+        val signature = "${value.phase}:${value.locked}:${value.mode}:$expanded:$hasMessage:$retained:${value.canRetry}:$side:$compactKeyboard:${DictationCoordinator.activeEditorSession}:${VoicePreferences.state.value.mode}:$showPreview:$explained:$shortWindow:$hasPanelSpace:$placementKey"
         if (lastLayout == signature) {
             if (!compactKeyboard && hasPanelSpace && showPreview && hasMessage && (value.finalText != previous.finalText || value.interim != previous.interim)) updatePreview(value)
             if (value.message != previous.message) {
@@ -349,7 +354,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         val baseHeight = if (!hasPanelSpace) 72 else if (expanded && hasMessage) panelHeightWanted else if (!hasMessage || !showStatus || compactStatus) 72 else panelHeightWanted
         val newHeight = baseHeight + extra
         val row = newHeight - 64
-        val pieces = listOf(pill, panel, back, settings, raw, ai, live, lock, cancel, copy)
+        val pieces = listOf(pill, panel, back, settings, raw, ai, live, lock, cancel, copy, retry)
         val wasShown = pieces.filter { it.visibility == View.VISIBLE }.toSet()
         pieces.forEach { it.visibility = View.GONE }
         pending.clear()
@@ -362,7 +367,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         // Even when the microphone lives in its own window its slot still counts: it is what the window is sized around.
         fixed(mic, 0, row, OverlayGeometry.MIC_DP, 56)
         if (optionsShown) {
-            val controls = listOf(back, settings, raw, ai, live)
+            val controls = listOf(first, settings, raw, ai, live)
             pill.visibility = View.VISIBLE; controls.forEach { it.visibility = View.VISIBLE }
             if (stacked) {
                 val count = if (copyInRow) 6 else 5
@@ -431,7 +436,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 else -> beside(copy, -112, row + 4, 48, 48)
             }
         }
-        if (!value.busy && hasMessage && !expanded) { back.visibility = View.VISIBLE; beside(back, -56, row + 4, 48, 48) }
+        if (!value.busy && hasMessage && !expanded) { first.visibility = View.VISIBLE; beside(first, -56, row + 4, 48, 48) }
         // The window is the box around everything placed, so the microphone's own position never depends on
         // what is open beside it.
         val box = OverlayGeometry.bounds(pending.minOf { it.x }, pending.maxOf { it.x + it.w })
@@ -501,7 +506,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             pillReveal?.cancel(); pill.reveal = 1f; pill.translationY = 0f
             // The drawer comes out of the microphone: the microphone itself never moves.
             val drawer = optionsShown
-            val rowControls = listOf(back, settings, raw, ai, live)
+            val rowControls = listOf(first, settings, raw, ai, live)
             val micCentreX = dp(box.micOffset) + dp(OverlayGeometry.MIC_DP) / 2
             val micCentreY = dp(row) + dp(OverlayGeometry.MIC_DP) / 2
             for (piece in pieces.filter { it.visibility == View.VISIBLE && it !in wasShown }) {
@@ -578,7 +583,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     }
 
     /**
-     * The keyboard row is six fixed cells: settings or cancel, Raw, AI, Live, copy or lock, mic.
+     * The keyboard row is six fixed cells: settings or cancel, Raw, AI, Live, copy or lock, mic. A failed recording that can be sent
+     * again has Retry in the fifth cell; text that can be copied at the same time has Copy in the first.
      * When the keyboard shows suggestions or a status line, that text takes the place of the tool
      * cells it covers (idle: cells 0-4; during voice: cells 1-3) instead of a second row, so the
      * cancel, lock and mic controls never move under a finger.
@@ -597,14 +603,15 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         val extra = value.busy || value.finalText.isNotBlank() || value.interim.isNotBlank()
         val width = cell * 6
         val changed = surfaceWidth != width || surfaceHeight != 48
-        val signature = "${value.phase}:${value.locked}:${value.mode}:$extra:$compactKeyboard:$keyboardCovered:${VoicePreferences.state.value.mode}:${DictationCoordinator.activeEditorSession}"
+        val signature = "${value.phase}:${value.locked}:${value.mode}:$extra:${value.canRetry}:$compactKeyboard:$keyboardCovered:${VoicePreferences.state.value.mode}:${DictationCoordinator.activeEditorSession}"
         if (!changed && lastLayout == signature) { mic.level = value.level; return }
         lastLayout = signature
         surfaceWidth = width; surfaceHeight = 48
         if (changed) resize?.invoke(requiredWidth, requiredHeight, 0)
-        listOf(pill, indicator, panel, back, settings, raw, ai, live, lock, cancel, copy).forEach { it.visibility = View.GONE }
+        listOf(pill, indicator, panel, back, settings, raw, ai, live, lock, cancel, copy, retry).forEach { it.visibility = View.GONE }
         preview.text = ""
-        settings.visibility = if (value.busy || keyboardCovered) View.GONE else View.VISIBLE
+        val again = value.canRetry && !value.busy
+        settings.visibility = if (value.busy || keyboardCovered || again && extra) View.GONE else View.VISIBLE
         settings.isEnabled = !value.busy
         place(settings, 0, 0, cell, 48)
         val mode = if (value.busy) value.mode else VoicePreferences.state.value.mode
@@ -634,10 +641,11 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         }
         if (value.active && !value.locked) { lock.visibility = View.VISIBLE; place(lock, cell * 4, 0, cell, 48) }
         if (value.busy) { cancel.visibility = View.VISIBLE; place(cancel, 0, 0, cell, 48) }
-        // Copy recovery is never covered: the keyboard keeps cell 4 out of the slot while it shows.
+        // Copy and Retry are never covered: the keyboard keeps their cells out of the slot while they show.
         else if (extra) {
-            copy.visibility = View.VISIBLE; copy.contentDescription = "Copy completed result"; place(copy, cell * 4, 0, cell, 48)
+            copy.visibility = View.VISIBLE; copy.contentDescription = "Copy completed result"; place(copy, if (again) 0 else cell * 4, 0, cell, 48)
         }
+        if (again) { retry.visibility = View.VISIBLE; place(retry, cell * 4, 0, cell, 48) }
         place(mic, width - cell, 0, cell, 48)
         mic.kind = when { value.active -> "finish"; value.busy -> "wait"; else -> "mic" }
         mic.highlighted = value.active; mic.level = value.level
@@ -891,6 +899,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 }
                 "settings" -> icon(app.odicto.mobile.R.drawable.odicto_ic_settings, 20f, palette.muted)
                 "copy" -> icon(app.odicto.mobile.R.drawable.odicto_ic_copy, 20f, palette.muted)
+                "retry" -> icon(app.odicto.mobile.R.drawable.odicto_ic_retry, 20f, palette.halo)
                 "lock" -> icon(app.odicto.mobile.R.drawable.odicto_ic_lock, 20f, palette.icon)
                 "cancel" -> icon(app.odicto.mobile.R.drawable.odicto_ic_close, 20f, palette.icon)
                 "done" -> icon(app.odicto.mobile.R.drawable.odicto_ic_check, 20f, palette.halo)
@@ -957,6 +966,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 "lock" -> icon(app.odicto.mobile.R.drawable.odicto_ic_lock, ink)
                 "cancel", "error" -> icon(app.odicto.mobile.R.drawable.odicto_ic_close, ink)
                 "copy" -> icon(app.odicto.mobile.R.drawable.odicto_ic_copy, ink)
+                "retry" -> icon(app.odicto.mobile.R.drawable.odicto_ic_retry, palette.halo)
                 "settings" -> icon(app.odicto.mobile.R.drawable.odicto_ic_settings, ink)
                 "done" -> icon(app.odicto.mobile.R.drawable.odicto_ic_check, ink)
                 "raw", "ai", "live" -> {

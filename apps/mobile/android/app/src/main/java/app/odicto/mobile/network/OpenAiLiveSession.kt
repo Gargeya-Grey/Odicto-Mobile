@@ -153,7 +153,7 @@ internal class OpenAiLiveSession(
         val final = pendingFinal ?: return
         if (!finishing || committedItem != final.first) return
         val text = hinglish(final.second.trim())
-        if (text.isBlank()) { failure("No speech heard. Try again."); return }
+        if (text.isBlank()) { failure(NO_SPEECH); return }
         terminal = true
         emit(JSONObject().put("type", "final").put("text", text))
         emit(JSONObject().put("type", "result").put("operationId", operation).put("editorSession", editor).put("text", text).put("transcript", text))

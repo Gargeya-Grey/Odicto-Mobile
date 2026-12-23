@@ -1,37 +1,10 @@
-## What's changed in 1.13.0
+## What's changed in 1.14.0
 
-### Speaking
+**Say it once, even when the internet fails.** When a dictation does not go through, tap **Retry** (the round arrow beside the microphone). Odicto sends the same recording again, and your words arrive without you repeating them.
 
-- **Your last word stays whole.** If you let go of the microphone while you are still finishing a word, Odicto keeps listening until the word ends, for about half a second at most.
-- **You see when your words are in.** After typing, Odicto looks at the field and says "Text inserted" when your words are there. Otherwise Copy has them ready.
-- **A short gap in the internet is fine.** With Gemini, Odicto keeps trying for up to 25 seconds after you finish (longer for a long recording). It says so, and you can cancel.
-- **An interruption finishes your recording.** If the screen goes off, the time runs out or a system gesture gets in the way, Odicto writes down what you said so far.
-- **Live keeps listening when you move the cursor.** The typing stops there, and Copy has every word.
-- **AI needs no selection.** With nothing highlighted it works on the whole field. If you cancel, your cursor goes back to where it was.
-- **Music pauses while you speak** and goes on when you are done.
-- **The microphone tells you what it needs.** A tap shows how to speak. Odicto also tells you when the microphone is muted, a permission is missing or a key does not work.
-
-### The keyboard
-
-- **Your thumb no longer hides the choices.** Hold the comma, the full stop or the Search key on the small keyboard, and what they offer opens above your thumb.
-- **Backspace takes a whole emoji**, and the open emoji panel has its own Backspace.
-- **Capitals fit the field.** A name field gets one for each word. You can also hold Shift with one finger and type with another.
-- **Marks sit close to the word.** A comma or full stop after a suggestion you picked takes the place of its space.
-- **Fields that rearrange what you type**, such as card and phone numbers, leave your held key, caps lock, symbols and emoji panel as they are.
-- **Apps no longer jump** when you leave a text field and tap it again quickly.
-- **Clearer with TalkBack.** It says whether Shift is on or locked, and can type when you lift your finger.
-
-### The app
-
-- **Adding a key is guided.** Each key row shows three short steps and a link to the page where you make the key.
-- **A new key is tested before it is saved.** Odicto asks the key's own provider whether the key works. If it does not, Odicto tells you there and saves nothing.
-- **Home says what is missing.** With no key for the mode you use, Home says "Add your Gemini key" and takes you there. It no longer says "Ready to dictate" too early.
-- **It opens straight onto Home**, in your own light or dark theme.
-- **You can delete your dictations**, one at a time or all of them, in History.
-- **One switch for the floating microphone** on Home. The Quick Settings tile always shows the same.
-- **Save changes stays in sight** above the open keyboard. In a key field, the keyboard's Done key saves too.
-- Fixed: the first tap on **Save changes** could do nothing while a text field was open.
-- Fixed: two settings changed right after each other are both kept.
+- Retry is there for 10 minutes, on the keyboard and on the floating microphone.
+- The recording stays in your phone's memory and is never saved to a file. It is erased when your words arrive, when you cancel, when you start a new recording, or after the 10 minutes.
+- If Live had already typed a part of your words, Retry puts the whole text in Copy, so nothing is typed twice.
 
 Existing release keys, settings, and history are preserved by an in-place update. Debug remains a separate app.
 

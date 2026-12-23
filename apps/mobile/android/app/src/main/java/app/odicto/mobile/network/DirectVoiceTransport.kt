@@ -177,10 +177,10 @@ class DirectVoiceTransport internal constructor(
             finishing = true
             speech
         }
-        if (engine == null || engine.sampleCount == 0L) { engine?.cancel(); fail("No speech heard. Try again."); return }
+        if (engine == null || engine.sampleCount == 0L) { engine?.cancel(); fail(NO_SPEECH); return }
         try {
             val heard = engine.finish()
-            if (heard.isBlank()) { fail("No speech heard. Try again."); return }
+            if (heard.isBlank()) { fail(NO_SPEECH); return }
             transcript = written(heard)
             emit(JSONObject().put("type", "final").put("text", transcript))
             val output = if (config.mode == "ai") {
@@ -277,7 +277,7 @@ class DirectVoiceTransport internal constructor(
     }
     @Synchronized private fun result(output: String) {
         if (completed || cancelled) return
-        if (output.isBlank()) { fail("No speech heard. Try again."); return }
+        if (output.isBlank()) { fail(NO_SPEECH); return }
         completed = true
         emit(JSONObject().put("type", "result").put("operationId", operation).put("editorSession", editor)
             .put("text", output).put("transcript", transcript))

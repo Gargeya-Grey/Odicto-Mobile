@@ -767,7 +767,8 @@ class KeyboardController(
 
     /**
      * The slot covers the tool cells and nothing else. Idle: everything between Undo and the mic,
-     * minus the Copy cell while a result can be copied (explicit Copy recovery must stay reachable).
+     * minus the Copy cell while a result can be copied (explicit Copy recovery must stay reachable) and the Retry cell while a failed
+     * recording is kept.
      * Undo and the keyboard toggle are never covered. During voice: only the three mode cells, so
      * cancel and lock stay reachable.
      * The top row is laid out left to right in every locale (see ime_keyboard.xml), so these are
@@ -778,8 +779,9 @@ class KeyboardController(
         val cell = voiceControl?.keyboardCellPx ?: dp(48)
         val voice = VoiceSession.state.value
         val copyable = !voice.busy && (voice.finalText.isNotBlank() || voice.interim.isNotBlank())
-        val left = if (voice.busy && row.width > 0) (row.width - cell * 6).coerceAtLeast(cell * 3) else cell * 2
-        val right = if (voice.busy || copyable) cell * 3 else cell * 2
+        val again = !voice.busy && voice.canRetry
+        val left = if (voice.busy && row.width > 0) (row.width - cell * 6).coerceAtLeast(cell * 3) else if (again && copyable) cell * 3 else cell * 2
+        val right = if (voice.busy || copyable || again) cell * 3 else cell * 2
         fun place(slot: View) {
             val params = slot.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
             if (params.leftMargin == left && params.rightMargin == right) return

@@ -155,6 +155,36 @@ class OdictoKeyboardLayoutTest {
         } finally { owner.destroy(); app.odicto.mobile.dictation.VoiceSession.update { previous } }
     }
 
+    /** Copy and Retry can both be there: neither one is under the status line, and neither one is under the other. */
+    @Test fun retryStaysReachableWhileAStatusCoversTheTools() {
+        val previous = app.odicto.mobile.dictation.VoiceSession.state.value
+        for (text in listOf("", "synthetic")) {
+            val owner = Robolectric.buildService(OdictoImeService::class.java).create()
+            try {
+                val (root, controller, voice) = serviceKeyboard(owner.get())
+                app.odicto.mobile.dictation.VoiceSession.update { app.odicto.mobile.dictation.VoiceUi(finalText = text, canRetry = true) }
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                for (covered in listOf(true, false)) {
+                    voice.setKeyboardCovered(covered)
+                    voice.render(app.odicto.mobile.dictation.VoiceSession.state.value)
+                    controller.refreshSpelling()
+                    controller.setSpellingStatusVisible(covered)
+                    repeat(2) { measure(root) }
+                    val buttons = (0 until voice.childCount).map { voice.getChildAt(it) }.filter { it.visibility == View.VISIBLE && it.isClickable }
+                    val names = buttons.map { it.contentDescription.toString() }
+                    assertTrue("$names", "Retry the last recording" in names)
+                    assertEquals("$names", text.isNotEmpty(), "Copy completed result" in names)
+                    for (a in buttons) for (b in buttons) if (a !== b) assertTrue("${a.contentDescription} over ${b.contentDescription}", a.right <= b.left || b.right <= a.left)
+                    if (!covered) continue
+                    val slot = root.findViewById<View>(R.id.ime_assistance)
+                    assertEquals(View.VISIBLE, slot.visibility)
+                    for (button in buttons) assertTrue("slot ${slot.left}..${slot.right} covers ${button.contentDescription}",
+                        slot.right <= voice.left + button.left || slot.left >= voice.left + button.right)
+                }
+            } finally { owner.destroy(); app.odicto.mobile.dictation.VoiceSession.update { previous } }
+        }
+    }
+
     @Test fun inRightToLeftLocalesTheSlotStillLeavesTheMicUncovered() {
         val owner = Robolectric.buildService(OdictoImeService::class.java).create()
         try {

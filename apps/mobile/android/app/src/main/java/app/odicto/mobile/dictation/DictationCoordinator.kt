@@ -86,6 +86,15 @@ object DictationCoordinator {
         return outcome
     }
 
+    /** Ends the operation without writing: a part of these words already stands in a field. They go to Copy. */
+    fun withhold(session: Long, operationId: String): DeliveryOutcome {
+        if (operation != session || operationId != requestId) return DeliveryOutcome.REJECTED_STALE
+        deliveredId = operationId
+        mutableState.value = DeliveryResult(session, operationId, DeliveryOutcome.TYPING_STOPPED)
+        release(nothingWritten = true)
+        return DeliveryOutcome.TYPING_STOPPED
+    }
+
     /** Looks, for a moment, whether the field shows what [deliver] just wrote. It only reads: nothing is ever written twice. */
     suspend fun confirm(outcome: DeliveryOutcome): DeliveryOutcome =
         if (outcome == DeliveryOutcome.ACCEPTED_UNVERIFIED && target()?.showsDelivered() == true) DeliveryOutcome.CONFIRMED else outcome

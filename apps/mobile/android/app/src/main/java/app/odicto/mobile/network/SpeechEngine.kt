@@ -26,13 +26,16 @@ internal interface SpeechEngine {
     fun cancel()
 }
 
+/** The provider answered, and found no words in the recording. */
+internal const val NO_SPEECH = "No speech heard. Try again."
+
 /**
  * A phone without a connection: airplane mode, a lift, a change of network. The provider got nothing, so asking again costs
  * nothing and can never write words twice. [GeminiTranscriber] therefore keeps asking until its time budget ends.
  */
 internal object NoConnection {
     const val WAITING = "No connection. Trying again…"
-    const val GAVE_UP = "No internet connection. Connect and dictate again."
+    const val GAVE_UP = "No internet connection. Connect and try again."
     /** True when the phone found no way to the provider. A timeout is not proof: the provider may have the request. */
     fun isWhy(error: Throwable?) = error is UnknownHostException || error is ConnectException || error is NoRouteToHostException
 }

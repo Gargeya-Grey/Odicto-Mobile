@@ -5,6 +5,7 @@ import android.app.Application
 import android.media.AudioRecord
 import android.os.Looper
 import app.odicto.mobile.dictation.HistoryPersistence
+import app.odicto.mobile.dictation.KeptRecording
 import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.dictation.VoiceUi
 import app.odicto.mobile.ime.HostedEditor
@@ -20,6 +21,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAudioRecord
+import java.io.ByteArrayOutputStream
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -42,29 +44,51 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
     private val app: Application = RuntimeEnvironment.getApplication()
     private val realConnection = AudioCaptureService.connection
     val microphone = Microphone()
-    val provider = Provider()
+    /** The provider's side of the newest dictation. */
+    var provider = Provider(); private set
     val field = HostedEditor(text)
-    private val recorder = Robolectric.buildService(AudioCaptureService::class.java).create()
+    private var recorder = Robolectric.buildService(AudioCaptureService::class.java).create()
+    private var destroyed = false
     private var commands = 0
-    val service: AudioCaptureService = recorder.get()
+    val service: AudioCaptureService get() = recorder.get()
     val ui: VoiceUi get() = VoiceSession.state.value
 
     init {
         forgetHistoryDatabase()
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        ShadowAudioRecord.setSourceProvider { record -> microphone.also { it.record = record } }
+        ShadowAudioRecord.setSourceProvider { record -> microphone.also { it.record = record; it.timesOpened++ } }
         AudioCaptureService.connection = VoiceTransportFactory { _, operation, editor, event, _ ->
+            newProvider()
             provider.also { it.operation = operation; it.editor = editor; it.event = event }
         }
     }
 
     /** Commands that the app sent to the recording service go to the one on this bench. */
     private fun relay() {
+        // Android takes a service that stopped itself away, and makes a new one for the next dictation.
+        if (!destroyed && shadowOf(recorder.get()).isStoppedBySelf) { recorder.destroy(); destroyed = true }
         while (true) {
             val intent = shadowOf(app).nextStartedService ?: return
-            if (intent.component?.className == AudioCaptureService::class.java.name) recorder.withIntent(intent).startCommand(0, ++commands)
+            if (intent.component?.className != AudioCaptureService::class.java.name) continue
+            if (destroyed) { recorder = Robolectric.buildService(AudioCaptureService::class.java).create(); destroyed = false }
+            recorder.withIntent(intent).startCommand(0, ++commands)
         }
     }
+
+    /** The recording that is kept for Retry, without taking it. */
+    val kept get() = VoiceSession::class.java.getDeclaredField("kept").apply { isAccessible = true }.get(VoiceSession) as KeptRecording?
+
+    /** The provider ends the dictation with [message], and Android has taken the recording service away. */
+    fun fails(message: String) {
+        provider.tell("error", message)
+        until("the dictation failed") { ui.phase == "error" && !VoiceSession.transportActive }
+    }
+
+    private fun newProvider() { if (provider.opened) provider = Provider() }
+
+    /** The Retry button. Returns when the provider has the whole recording; [provider] is how it behaves this time. */
+    fun retry(provider: Provider.() -> Unit = {}) { tapRetry(provider); until("the recording is sent again") { this.provider.finished } }
+    fun tapRetry(provider: Provider.() -> Unit = {}) { newProvider(); this.provider.provider(); VoiceSession.retry(field.service) }
 
     /** Lets [ms] of the phone's time go by. */
     fun pass(ms: Long) { relay(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)); relay() }
@@ -78,6 +102,7 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
 
     /** The microphone button starts a dictation, held or [locked]. */
     fun start(locked: Boolean = false) {
+        newProvider(); microphone.open = false
         field.startVoice(mode)
         if (locked) VoiceSession.lock()
         opened()
@@ -109,7 +134,8 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
         microphone.open = true
         VoiceSession.cancel(field.service)
         pass(5)
-        recorder.destroy()
+        VoiceSession.forget()
+        if (!destroyed) recorder.destroy()
         AudioCaptureService.connection = realConnection
         ShadowAudioRecord.setSourceProvider(null)
         field.close()
@@ -121,6 +147,7 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
     /** Gives sound only when the test makes some, so nothing depends on the speed of the machine. */
     class Microphone : ShadowAudioRecord.AudioRecordSource {
         @Volatile var record: AudioRecord? = null
+        @Volatile var timesOpened = 0
         /** The microphone keeps giving silence by itself: what a real one does, and what the end of a recording reads. */
         @Volatile var open = false
         @Volatile private var peak = 0
@@ -160,9 +187,11 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
         /** False: the connection is still being made, until the test says `tell("ready")`. */
         @Volatile var connects = true
         val bytes = AtomicLong()
+        /** Everything it heard. */
+        val heard = ByteArrayOutputStream()
 
         override fun open() { if (connects) tell("ready"); opened = true }
-        override fun sendAudio(bytes: ByteArray, count: Int) = takesAudio.also { if (it) this.bytes.addAndGet(count.toLong()) }
+        override fun sendAudio(bytes: ByteArray, count: Int) = takesAudio.also { if (it) { heard.write(bytes, 0, count); this.bytes.addAndGet(count.toLong()) } }
         override fun finish() { finished = true }
         override fun finishLiveFallback() {}
         override fun cancel() { cancelled = true }

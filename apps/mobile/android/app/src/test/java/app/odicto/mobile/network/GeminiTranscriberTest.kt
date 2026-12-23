@@ -355,7 +355,7 @@ class GeminiTranscriberTest {
     @Test fun withoutAnyConnectionItGivesUpInsideItsBudgetAndSaysWhy() {
         val r = rig(Reply.Offline)
         r.transcriber.start(); r.transcriber.append(noisePcm(6400), 6400)
-        assertEquals("No internet connection. Connect and dictate again.", fails { r.transcriber.finish() }.message)
+        assertEquals("No internet connection. Connect and try again.", fails { r.transcriber.finish() }.message)
         assertTrue("long enough for a lift: ${r.pauses.sum()} ms", r.pauses.sum() >= 18_000)
         assertTrue("inside the 25 s that the service allows: ${r.pauses.sum()} ms", r.pauses.sum() <= 25_000)
     }

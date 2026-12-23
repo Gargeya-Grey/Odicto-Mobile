@@ -14,6 +14,7 @@ import app.odicto.mobile.R
 import app.odicto.mobile.dictation.*
 import app.odicto.mobile.network.DirectVoiceConfig
 import app.odicto.mobile.network.DirectVoiceTransport
+import app.odicto.mobile.network.NO_SPEECH
 import app.odicto.mobile.network.VoiceConfigurationException
 import app.odicto.mobile.network.VoiceTransport
 import app.odicto.mobile.network.VoiceTransportFactory
@@ -55,6 +56,10 @@ class AudioCaptureService : Service() {
     private val levels = LevelRelay({ block -> scope.launch { block() } }) { level -> if (!finishing) updateVoice { it.copy(level = level) } }
     /** Sized in startCapture, once the read size for the mode is known. */
     private var backlog = AudioBacklog(CaptureTail.backlogFrames(CaptureTail.frameBytes("raw")))
+    /** Everything the microphone gave, or the kept recording that is sent again. A failure hands it to [VoiceSession.keep]. */
+    @Volatile private var sound = RecordedSound()
+    /** Set only while a kept recording is sent again. */
+    private var again: KeptRecording? = null
     private val verbose by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,11 +74,11 @@ class AudioCaptureService : Service() {
                 // Once the words are written the result is on its way, and the recording ends by itself. A service that Android
                 // started only for this late tap has no recording, and would stay and block the next one.
                 else if (capture == null) { ended = true; shutdown() }
-            ACTION_START -> if (!started) { started = true; startedAt = SystemClock.uptimeMillis(); editor = intent.getLongExtra(EXTRA_SESSION, -1); operation = intent.getStringExtra(EXTRA_OPERATION).orEmpty(); connect() }
+            ACTION_START -> if (!started) { started = true; startedAt = SystemClock.uptimeMillis(); editor = intent.getLongExtra(EXTRA_SESSION, -1); operation = intent.getStringExtra(EXTRA_OPERATION).orEmpty(); connect(intent.getBooleanExtra(EXTRA_RETRY, false)) }
         }
         return START_NOT_STICKY
     }
-    private fun connect() {
+    private fun connect(retry: Boolean) {
         if (android.os.Build.VERSION.SDK_INT >= 26) runCatching { getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel(CHANNEL, "Voice recording", NotificationManager.IMPORTANCE_LOW)) }
         val cancel = PendingIntent.getService(this, 1, Intent(this, AudioCaptureService::class.java).setAction(ACTION_CANCEL).putExtra(EXTRA_OPERATION, operation), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // Promote before any validation: a startForegroundService() launch that never reaches
@@ -83,9 +88,10 @@ class AudioCaptureService : Service() {
         catch (_: Exception) { error(if (microphoneAllowed()) "Android blocked recording. Use the keyboard mic." else NOT_ALLOWED); return }
         if (!VoiceSession.owns(operation)) { ended = true; shutdown(); return }
         if (!microphoneAllowed()) { error(NOT_ALLOWED); return }
+        if (retry) { if (!replay()) return }
         // Capture before the provider handshake: the microphone goes live with the request so the first
         // words are buffered rather than lost, and the control stops showing "Connecting…".
-        if (!startCapture()) return
+        else if (!startCapture()) return
         timeout = scope.launch { delay(15_000); error("Connection timed out. Try again.") }
         scope.launch {
             try {
@@ -149,7 +155,8 @@ class AudioCaptureService : Service() {
                     if (ended || !VoiceSession.owns(operation)) return
                     ended = true; timeout?.cancel()
                     val output = event.getString("text"); val transcript = event.getString("transcript")
-                    val outcome = DictationCoordinator.confirm(DictationCoordinator.deliver(editor, output, operation))
+                    val outcome = if (again?.partlyTyped == true) DictationCoordinator.withhold(editor, operation)
+                        else DictationCoordinator.confirm(DictationCoordinator.deliver(editor, output, operation))
                     // Durations, sizes and the outcome only: never audio, transcript, prompt or key.
                     if (verbose) android.util.Log.i(TAG, "result start->result=${SystemClock.uptimeMillis() - startedAt}ms release->result=${SystemClock.uptimeMillis() - releasedAt}ms recordedMs=${audioBytes / 32} outcome=$outcome")
                     VoiceSession.completed(operation, output, outcome)
@@ -197,6 +204,31 @@ class AudioCaptureService : Service() {
         } catch (_: Exception) { error("Microphone unavailable. Check permissions."); false }
     }
 
+    /**
+     * A kept recording instead of the microphone: the same frames, as fast as the provider takes them. Everything after that is the
+     * same as after a release.
+     */
+    private fun replay(): Boolean {
+        val recording = VoiceSession.takeKept() ?: run { error("The recording is no longer kept. Please speak again."); return false }
+        again = recording; sound = recording.sound; typingStopped = recording.partlyTyped
+        audioBytes = sound.bytes; releasedAt = SystemClock.uptimeMillis(); finishing = true
+        capture = scope.launch(Dispatchers.IO) {
+            // The connection timeout ends a wait that is too long.
+            while (!transportReady) delay(REPLAY_STEP_MS)
+            for (frame in recording.sound.frames()) {
+                var waited = 0L
+                // A Live socket takes only so much at once.
+                while (!sendFrame(frame, frame.size)) {
+                    if (ended) return@launch
+                    if (waited >= REPLAY_STALL_MS) { withContext(Dispatchers.Main) { error("The connection is too slow. Try again.") }; return@launch }
+                    delay(REPLAY_STEP_MS); waited += REPLAY_STEP_MS
+                }
+            }
+            withContext(Dispatchers.Main) { if (!ended) sendFinish() }
+        }
+        return true
+    }
+
     private suspend fun CoroutineScope.listen(audio: AudioRecord, buffer: ByteArray, ending: EndingVoice) {
         var zeros = 0L
         while (isActive && !ended) {
@@ -207,7 +239,10 @@ class AudioCaptureService : Service() {
             }
             audioBytes += count; framesRead += count / 2
             // Frames queue in memory until the provider handshake finishes, then replay in order.
-            val sent = if (transportReady) flushBacklog() && sendFrame(buffer, count) else backlog.add(buffer.copyOf(count))
+            val frame = buffer.copyOf(count)
+            // No provider takes more than this in one recording.
+            if (sound.bytes + count <= LIMIT_BYTES) sound.add(frame)
+            val sent = if (transportReady) flushBacklog() && sendFrame(buffer, count) else backlog.add(frame)
             // A transient stall must not kill a long dictation: skip the frame and keep the
             // session alive. A transport that is truly gone reports its own failure event.
             warn(Warning.SLOW, !sent && transportReady)
@@ -276,7 +311,7 @@ class AudioCaptureService : Service() {
         scope.launch {
             capture?.join(); try { audio.stop() } catch (_: Exception) {}; audio.release(); if (recorder === audio) recorder = null
             // A muted microphone gives pure zeros: say so here rather than transcribe silence.
-            if (CaptureTail.digitalSilence(VoiceSession.state.value.mode, maxPeak)) { error(if (maxPeak == 0 && audioBytes >= MUTED_BYTES) MUTED else "No speech heard. Try again."); return@launch }
+            if (CaptureTail.digitalSilence(VoiceSession.state.value.mode, maxPeak)) { error(if (maxPeak == 0 && audioBytes >= MUTED_BYTES) MUTED else NO_SPEECH, keep = false); return@launch }
             sendFinish()
         }
         // A stalled read (an audio route change, say) would never reach the tail check: stopping the recorder wakes it.
@@ -322,18 +357,30 @@ class AudioCaptureService : Service() {
         DictationCoordinator.stopLive(editor, operation)
         say("Typing stopped, your words are kept")
     }
-    private fun error(message: String) {
+    /** [keep]: the recording is worth sending again. A provider that heard no words in it will not hear them the next time. */
+    private fun error(message: String, keep: Boolean = message != NO_SPEECH) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
         if (verbose) android.util.Log.i(TAG, "session failed after ${SystemClock.uptimeMillis() - startedAt}ms: $message")
-        ended = true; VoiceSession.fail(message)
-        val text = VoiceSession.state.value.let { listOf(it.finalText, it.interim).filter { part -> part.isNotBlank() }.joinToString(" ") }
+        ended = true
+        val text = wordsSoFar()
+        if (keep) keepSound()
+        VoiceSession.fail(message)
         scope.launch {
             try { if (text.isNotBlank()) withContext(Dispatchers.IO) { HistoryDatabase.open(this@AudioCaptureService).history().save(HistoryEntry(operation.ifBlank { UUID.randomUUID().toString() }, text, text, "incomplete", System.currentTimeMillis())) } }
             catch (_: Exception) { if (VoiceSession.owns(operation)) updateVoice { it.copy(message = "$message Copy available text before retrying.") } }
             finally { shutdown() }
         }
     }
+    private fun wordsSoFar() = VoiceSession.state.value.let { listOf(it.finalText, it.interim).filter { part -> part.isNotBlank() }.joinToString(" ") }
+    /** The recording outlives this service, in [VoiceSession], until the user retries it or its time is over. */
+    private fun keepSound() {
+        if (sound.bytes < KeptRecording.MIN_BYTES) return
+        val typed = again?.partlyTyped == true || VoiceSession.state.value.mode == "live" && wordsSoFar().isNotEmpty()
+        VoiceSession.keep(KeptRecording(operation, sound, typed, again?.failedAt ?: SystemClock.elapsedRealtime()))
+        sound = RecordedSound()
+    }
     private fun shutdown() {
+        sound.wipe()
         timeout?.cancel(); try { recorder?.stop() } catch (_: Exception) {}
         capture?.cancel(); backlog.clear(); transport?.cancel(); transport = null
         if (android.os.Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
@@ -341,15 +388,18 @@ class AudioCaptureService : Service() {
     }
     override fun onDestroy() {
         if (VoiceSession.owns(operation) || VoiceSession.operationId.isEmpty()) VoiceSession.transportActive = false
-        if (!ended && VoiceSession.owns(operation)) { ended = true; VoiceSession.fail("Recording interrupted. Try again.") }
+        if (!ended && VoiceSession.owns(operation)) { ended = true; keepSound(); VoiceSession.fail("Recording interrupted. Try again.") }
         try { recorder?.stop() } catch (_: Exception) {}; recorder?.release(); recorder = null
         transport?.cancel(); transport = null; scope.cancel(); super.onDestroy()
     }
     companion object {
         const val ACTION_START = "app.odicto.START_RECORDING"; const val ACTION_STOP = "app.odicto.STOP_RECORDING"
         const val ACTION_CANCEL = "app.odicto.CANCEL_RECORDING"
-        const val EXTRA_OPERATION = "operationId"; const val EXTRA_SESSION = "editorSession"; private const val CHANNEL = "odicto-recording"; private const val TAG = "OdictoCapture"
+        const val EXTRA_OPERATION = "operationId"; const val EXTRA_SESSION = "editorSession"; const val EXTRA_RETRY = "retry"; private const val CHANNEL = "odicto-recording"; private const val TAG = "OdictoCapture"
         private const val FINISH_FLUSH_MS = 10_000L
+        private const val REPLAY_STEP_MS = 20L
+        /** A provider that takes nothing for this long while a kept recording is sent. */
+        private const val REPLAY_STALL_MS = 10_000L
         /** The events that carry the words so far. */
         private val WORDS = setOf("interim", "final", "result")
         private const val BYTES_PER_SECOND = 32_000L
