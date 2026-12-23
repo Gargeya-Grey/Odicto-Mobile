@@ -56,7 +56,7 @@ internal class RecordingBench(text: String = "", private val mode: String = "raw
     init {
         forgetHistoryDatabase()
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        ShadowAudioRecord.setSourceProvider { record -> microphone.also { it.record = record; it.timesOpened++ } }
+        ShadowAudioRecord.setSourceProvider { record -> microphone.also { if (it.record !== record) { it.record = record; it.timesOpened++ } } }
         AudioCaptureService.connection = VoiceTransportFactory { _, operation, editor, event, _ ->
             newProvider()
             provider.also { it.operation = operation; it.editor = editor; it.event = event }

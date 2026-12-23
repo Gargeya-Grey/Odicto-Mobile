@@ -73,10 +73,14 @@ object VoiceSession {
     }
     private var kept: KeptRecording? = null
     private var keptExpiry: Job? = null
+    /** The dictation that a retry sends again, and whether the user deleted it since: then it may finish, but it is not kept once more. */
+    private var resent = ""
+    private var resentDeleted = false
+    internal fun deletedWhileSent(id: String) = resentDeleted && resent == id
     /** Keeps a failed dictation for [retry], in place of an older one. */
     internal fun keep(recording: KeptRecording) {
         eraseKept()
-        if (recording.leftMs <= 0) { recording.sound.wipe(); return }
+        if (recording.leftMs <= 0 || deletedWhileSent(recording.operation)) { recording.sound.wipe(); return }
         kept = recording
         keptExpiry = previewScope.launch {
             // A timer stands still while the phone sleeps, so this one looks at the clock again and again.
@@ -110,6 +114,7 @@ object VoiceSession {
             return
         }
         session = editor; operationId = id
+        resent = again?.operation.orEmpty(); resentDeleted = false
         if (VoicePreferences.state.value.mode == "live" && again?.partlyTyped != true && !DictationCoordinator.beginLive()) {
             fail("Live cannot type in this field. Try Raw."); return
         }
@@ -151,10 +156,14 @@ object VoiceSession {
      * not touched.
      */
     fun forget(id: String? = null) {
+        if (id == null || kept?.operation == id) eraseKept()
+        if (id == null || resent == id) resentDeleted = true
         if (mutable.value.busy || id != null && !owns(id)) return
-        previewExpiry?.cancel(); eraseKept()
+        previewExpiry?.cancel()
         mutable.value = VoiceUi(mode = mutable.value.mode)
     }
+    /** Cancel in the notification. It can come just after a failure, when the recording is already kept. */
+    internal fun discard() { DictationCoordinator.cancel(); eraseKept(); mutable.value = VoiceUi(mode = VoicePreferences.state.value.mode) }
     fun fail(message: String) {
         previewExpiry?.cancel()
         DictationCoordinator.fail(message)
@@ -165,7 +174,8 @@ object VoiceSession {
     private fun showError(reason: String) {
         previewExpiry?.cancel()
         val message = if (kept == null) reason else reason.replace(TRY_AGAIN) { if (it.value.startsWith("T")) "Tap Retry." else "tap Retry." }
-        update { it.copy(phase = "error", locked = false, level = 0f, message = message, resultId = "", canRetry = kept != null) }
+        update { it.copy(phase = "error", locked = false, level = 0f, message = message, resultId = "", canRetry = kept != null,
+            finalText = if (it.finalText.isBlank() && it.interim.isBlank()) kept?.words.orEmpty() else it.finalText) }
         previewExpiry = previewScope.launch {
             delay(messageLifetimeMs)
             update { it.expireError(message) }

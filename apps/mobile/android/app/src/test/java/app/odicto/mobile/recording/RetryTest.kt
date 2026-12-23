@@ -1,9 +1,12 @@
 package app.odicto.mobile.recording
 
 import android.app.Activity
+import android.content.Intent
+import android.os.SystemClock
 import android.view.View
 import app.odicto.mobile.VoicePluginTest
 import app.odicto.mobile.dictation.DeliveryOutcome
+import app.odicto.mobile.dictation.RecordedSound
 import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.overlay.VoiceControlView
 import org.junit.Assert.assertArrayEquals
@@ -57,8 +60,9 @@ class RetryTest {
             failedDictation()
             val view = VoiceControlView(Robolectric.buildActivity(Activity::class.java).setup().get(), keyboard)
             view.render(ui)
+            val failed = provider
             (0 until view.childCount).map(view::getChildAt).single { it.visibility == View.VISIBLE && it.contentDescription == "Retry the last recording" }.performClick()
-            until("the recording is sent again") { provider.finished && ui.phase == "processing" }
+            until("the recording is sent again") { provider !== failed && provider.finished }
             assertEquals("Sending your recording again…", ui.message)
             answer("Tapped")
             assertEquals("Tapped", field.text)
@@ -136,7 +140,8 @@ class RetryTest {
     @Test fun aPhoneThatSleptTooLongErasesTheSoundWithoutATap() = bench {
         failedDictation()
         ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(11))
-        pass(30_000)
+        // Not pass(30_000): Robolectric's looper sets both clocks to the same time and so forgets the sleep.
+        SystemClock.sleep(30_000); pass(0)
         assertNull(kept)
         assertFalse(ui.canRetry)
     }
@@ -144,11 +149,11 @@ class RetryTest {
     @Test fun aNewRecordingTakesThePlaceOfTheOldOne() = bench {
         failedDictation()
         val old = kept!!.sound
-        start(); speak(500)
+        start(); speak(600, peak = 3_000)
         assertEquals(0L, old.bytes)
         assertNull(kept)
         release(); fails(offline)
-        assertTrue("now the new one is kept", kept!!.sound.bytes in 16_000L..31_999L)
+        assertTrue("now the new one is kept", kept!!.sound.frames().first().let { it[0] == 3_000.toByte() && it[1] == (3_000 shr 8).toByte() })
     }
 
     @Test fun cancelThrowsItAwayForGood() = bench {
@@ -166,6 +171,54 @@ class RetryTest {
         assertNull(kept)
         assertEquals(0L, sound.bytes)
         assertEquals("", field.text)
+    }
+
+    @Test fun deletingTheDictationErasesItsSoundEvenWhenAnotherOneCameAfterIt() = bench {
+        failedDictation()
+        val sound = kept!!.sound; val id = kept!!.operation
+        // Live refused a field: a new dictation that never began, and the old recording stays.
+        VoiceSession::class.java.getDeclaredField("operationId").apply { isAccessible = true }.set(VoiceSession, "another dictation")
+        VoiceSession.forget(id)
+        assertNull(kept)
+        assertEquals(0L, sound.bytes)
+        assertFalse(ui.canRetry)
+    }
+
+    @Test fun deletingItDuringARetryKeepsNothingAfterwards() = bench {
+        failedDictation()
+        val sound = kept!!.sound
+        retry(); VoiceSession.forget(); fails(offline)
+        assertNull(kept)
+        assertEquals(0L, sound.bytes)
+    }
+
+    @Test fun aLateCancelInTheNotificationErasesTheSoundThatWasJustKept() = bench {
+        start(); speak(1_000); release()
+        provider.tell("error", offline)
+        until("it is kept") { kept != null }
+        val sound = kept!!.sound
+        service.onStartCommand(Intent(AudioCaptureService.ACTION_CANCEL).putExtra(AudioCaptureService.EXTRA_OPERATION, VoiceSession.operationId), 0, 99)
+        assertNull(kept)
+        assertEquals(0L, sound.bytes)
+        assertFalse(ui.canRetry)
+    }
+
+    @Test fun aRetryThatUnderstandsLessTakesNoWordsAway() = bench(mode = "live") {
+        start(); speak(1_000)
+        provider.tell("interim", "I will be there at five"); pass(50)
+        release(); fails(offline)
+        retry(); provider.tell("interim", "I will"); pass(50); fails(offline)
+        assertEquals("I will be there at five", ui.finalText + ui.interim)
+        assertEquals(listOf("I will be there at five"), history().map { it.text })
+        retry(); fails(offline)
+        assertEquals("I will be there at five", ui.finalText + ui.interim)
+    }
+
+    @Test fun aFrameThatComesAfterTheEndIsNotKept() {
+        val sound = RecordedSound(); val late = byteArrayOf(1, 2)
+        sound.wipe(); sound.add(late)
+        assertEquals(0L, sound.bytes)
+        assertArrayEquals(byteArrayOf(0, 0), late)
     }
 
     @Test fun deletingTheHistoryErasesTheSoundToo() = bench {
@@ -250,6 +303,7 @@ class RetryTest {
     @Test fun aRetryWaitsForTheConnectionBeforeItSends() = bench(mode = "live") {
         failedDictation()
         tapRetry { connects = false }
+        until("the provider was asked") { provider.opened }
         pass(500)
         assertEquals(0L, provider.bytes.get())
         provider.tell("ready")

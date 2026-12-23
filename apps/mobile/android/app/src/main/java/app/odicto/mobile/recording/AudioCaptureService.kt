@@ -70,7 +70,7 @@ class AudioCaptureService : Service() {
         }
         when (intent?.action) {
             ACTION_STOP -> finish()
-            ACTION_CANCEL -> if (!DictationCoordinator.delivered(operation)) { ended = true; if (VoiceSession.owns(operation)) { DictationCoordinator.cancel(); updateVoice { VoiceUi(mode = VoicePreferences.state.value.mode) } }; shutdown() }
+            ACTION_CANCEL -> if (!DictationCoordinator.delivered(operation)) { ended = true; if (VoiceSession.owns(operation)) VoiceSession.discard(); shutdown() }
                 // Once the words are written the result is on its way, and the recording ends by itself. A service that Android
                 // started only for this late tap has no recording, and would stay and block the next one.
                 else if (capture == null) { ended = true; shutdown() }
@@ -362,8 +362,13 @@ class AudioCaptureService : Service() {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
         if (verbose) android.util.Log.i(TAG, "session failed after ${SystemClock.uptimeMillis() - startedAt}ms: $message")
         ended = true
-        val text = wordsSoFar()
+        // A retry can understand less than the time before. The longer text stays in Copy and in the history.
+        val earlier = again?.takeUnless { VoiceSession.deletedWhileSent(operation) }?.words.orEmpty()
+        val understood = wordsSoFar()
         if (keep) keepSound()
+        val less = earlier.length > understood.length
+        if (less) updateVoice { it.copy(finalText = earlier, interim = "") }
+        val text = if (less) "" else understood
         VoiceSession.fail(message)
         scope.launch {
             try { if (text.isNotBlank()) withContext(Dispatchers.IO) { HistoryDatabase.open(this@AudioCaptureService).history().save(HistoryEntry(operation.ifBlank { UUID.randomUUID().toString() }, text, text, "incomplete", System.currentTimeMillis())) } }
@@ -374,9 +379,11 @@ class AudioCaptureService : Service() {
     private fun wordsSoFar() = VoiceSession.state.value.let { listOf(it.finalText, it.interim).filter { part -> part.isNotBlank() }.joinToString(" ") }
     /** The recording outlives this service, in [VoiceSession], until the user retries it or its time is over. */
     private fun keepSound() {
-        if (sound.bytes < KeptRecording.MIN_BYTES) return
-        val typed = again?.partlyTyped == true || VoiceSession.state.value.mode == "live" && wordsSoFar().isNotEmpty()
-        VoiceSession.keep(KeptRecording(operation, sound, typed, again?.failedAt ?: SystemClock.elapsedRealtime()))
+        if (sound.bytes < KeptRecording.MIN_BYTES || again == null && maxPeak == 0) return
+        val words = wordsSoFar()
+        val typed = again?.partlyTyped == true || VoiceSession.state.value.mode == "live" && words.isNotEmpty()
+        val earlier = again?.words.orEmpty()
+        VoiceSession.keep(KeptRecording(operation, sound, typed, again?.failedAt ?: SystemClock.elapsedRealtime(), if (earlier.length > words.length) earlier else words))
         sound = RecordedSound()
     }
     private fun shutdown() {
