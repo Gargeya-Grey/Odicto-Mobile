@@ -93,7 +93,7 @@ internal class GeminiLiveSession(
             override fun onMessage(webSocket: WebSocket, text: String) = received(id, webSocket, text)
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = received(id, webSocket, bytes.utf8())
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                lost(id, t.javaClass.simpleName, http = response?.code)
+                lost(id, t.javaClass.simpleName, http = response?.code, offline = NoConnection.isWhy(t))
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); lost(id, "close", close = code) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(id, "close", close = code)
         })
@@ -247,12 +247,12 @@ internal class GeminiLiveSession(
         return lostLocked(id, why, null, null)
     }
 
-    private fun lost(id: Int, why: String, http: Int? = null, close: Int? = null) {
-        val next = synchronized(this) { lostLocked(id, why, http, close) }
+    private fun lost(id: Int, why: String, http: Int? = null, close: Int? = null, offline: Boolean = false) {
+        val next = synchronized(this) { lostLocked(id, why, http, close, offline) }
         next?.invoke()
     }
 
-    private fun lostLocked(id: Int, why: String, http: Int?, close: Int?): (() -> Unit)? {
+    private fun lostLocked(id: Int, why: String, http: Int?, close: Int?, offline: Boolean = false): (() -> Unit)? {
         if (!current(id)) return null
         socket = null
         log("live lost why=$why http=$http close=$close phase=${phase.name.lowercase()} reconnects=$reconnects sentBytes=$sent")
@@ -267,7 +267,7 @@ internal class GeminiLiveSession(
             // Out of quota, a refused setup, or no reconnects left: stop trying Live and keep recording.
             http == 429 || close == 1007 || close == 1008 || reconnects >= RECONNECT_DELAYS_MS.size -> {
                 phase = Phase.DEGRADED
-                emit(JSONObject().put("type", "notice").put("text", "Live is busy. Your words will appear when you finish."))
+                emit(JSONObject().put("type", "notice").put("text", "${if (offline) "No connection" else "Live is busy"}. Your words will appear when you finish."))
                 null
             }
             else -> {

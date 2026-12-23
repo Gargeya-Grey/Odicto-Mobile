@@ -99,19 +99,25 @@ internal class HostedEditor(
         var readable = true
         /** True behaves like an app that accepts text and then throws it away, as a full field does. */
         var drops = false
-        /** Above zero behaves like an app that shows its text only a few frames after it accepted it. */
+        /** Above zero behaves like an app that carries out what it accepted only a few frames later, still in order. */
         var appliesAfterMs = 0L
-        override fun getEditable(): Editable = content
-        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-            if (drops) return true
-            if (appliesAfterMs == 0L) return super.commitText(text, newCursorPosition).also { report() }
-            main.postDelayed({ super@Connection.commitText(text, newCursorPosition); report() }, appliesAfterMs)
+        /** Every text that Live put into its composing range, in order. */
+        val composed = mutableListOf<String>()
+        private fun edit(change: () -> Boolean): Boolean {
+            if (appliesAfterMs == 0L) return change().also { report() }
+            main.postDelayed({ change(); report() }, appliesAfterMs)
             return true
         }
-        override fun setComposingText(text: CharSequence?, newCursorPosition: Int) = super.setComposingText(text, newCursorPosition).also { report() }
-        override fun setSelection(start: Int, end: Int) = super.setSelection(start, end).also { report() }
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) = super.deleteSurroundingText(beforeLength, afterLength).also { report() }
-        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) = super.deleteSurroundingTextInCodePoints(beforeLength, afterLength).also { report() }
+        override fun getEditable(): Editable = content
+        override fun commitText(text: CharSequence?, newCursorPosition: Int) = drops || edit { super@Connection.commitText(text, newCursorPosition) }
+        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+            composed.add(text.toString())
+            return edit { super@Connection.setComposingText(text, newCursorPosition) }
+        }
+        override fun finishComposingText() = edit { super@Connection.finishComposingText() }
+        override fun setSelection(start: Int, end: Int) = edit { super@Connection.setSelection(start, end) }
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) = edit { super@Connection.deleteSurroundingText(beforeLength, afterLength) }
+        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) = edit { super@Connection.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
         override fun performContextMenuAction(id: Int): Boolean {
             if (id == android.R.id.selectAll) { Selection.selectAll(content); report() }
             return true

@@ -139,6 +139,12 @@ object DictationCoordinator {
 
     fun stream(session: Long, text: String, operationId: String? = requestId): Boolean = operationId == requestId && live && target() === requestTarget && requestTarget?.identity == requestIdentity && operation == session && activeEditorSession == session && !protectedField.value && liveTarget?.writeLive(text, false) == true
 
+    /** The field no longer holds what Live typed. Nothing more is written, and [deliver] can only refuse: the words go to Copy. */
+    fun stopLive(session: Long, operationId: String) {
+        if (operation != session || operationId != requestId) return
+        liveTarget?.endLive(); liveTarget = null
+    }
+
     suspend fun awaitLiveReady(session: Long, operationId: String): Boolean {
         fun valid() = operationId == requestId && live && target() === requestTarget &&
             requestTarget?.identity == requestIdentity && operation == session &&

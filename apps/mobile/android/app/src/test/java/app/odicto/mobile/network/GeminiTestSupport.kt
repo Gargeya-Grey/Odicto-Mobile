@@ -13,6 +13,7 @@ import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.Collections
 import java.util.Random
 import java.util.concurrent.CountDownLatch
@@ -24,6 +25,8 @@ internal sealed interface Reply {
     class Fail(val error: IOException = IOException("network down")) : Reply
     /** Holds the call until it is cancelled, then fails the way OkHttp does. */
     object Hang : Reply
+    /** The phone has no network: the call fails before a byte of it is sent. */
+    object Offline : Reply
 }
 
 /** One request a fake provider received, with the body as it was written. */
@@ -53,8 +56,8 @@ internal class Seen(val request: Request) {
  * interceptor (a streamed body therefore returns only when the transcriber has queued its end), and [reply] decides
  * the answer from the request's position.
  */
-internal class FakeApi(private val reply: (index: Int, seen: Seen) -> Reply) {
-    constructor(vararg replies: Reply) : this({ index, _ -> replies[minOf(index, replies.size - 1)] })
+internal class FakeApi(private val offline: (index: Int) -> Boolean = { false }, private val reply: (index: Int, seen: Seen) -> Reply) {
+    constructor(vararg replies: Reply) : this({ replies[minOf(it, replies.size - 1)] === Reply.Offline }, { index, _ -> replies[minOf(index, replies.size - 1)] })
 
     val seen: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
     /** Counted down when a request meets [Reply.Hang]. */
@@ -63,6 +66,7 @@ internal class FakeApi(private val reply: (index: Int, seen: Seen) -> Reply) {
         val request = chain.request()
         val entry = Seen(request)
         val index = synchronized(seen) { seen.add(entry); seen.size - 1 }
+        if (offline(index)) { entry.finished(); throw UnknownHostException("no network") }
         entry.declaredLength = request.body?.contentLength() ?: -2
         val sink = Buffer()
         try { request.body?.writeTo(sink) } finally {
@@ -74,6 +78,7 @@ internal class FakeApi(private val reply: (index: Int, seen: Seen) -> Reply) {
             is Reply.Http -> Response.Builder().request(request).protocol(Protocol.HTTP_2).code(answer.code).message("fake")
                 .body(answer.body.toResponseBody("application/json".toMediaType())).build()
             is Reply.Fail -> throw answer.error
+            Reply.Offline -> error("decided before the body")
             Reply.Hang -> {
                 hung.countDown()
                 val deadline = System.currentTimeMillis() + 5_000

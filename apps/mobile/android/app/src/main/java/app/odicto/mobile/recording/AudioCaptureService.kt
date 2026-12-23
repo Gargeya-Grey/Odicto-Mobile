@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 class AudioCaptureService : Service() {
@@ -38,6 +39,9 @@ class AudioCaptureService : Service() {
     @Volatile private var transportReady = false
     private var started = false
     private var timeout: Job? = null
+    /** How many texts the provider has sent. A text that is no longer the newest one is not worth typing. */
+    private val textsArrived = AtomicInteger()
+    private var typingStopped = false
     private var audioBytes = 0L
     private var startedAt = 0L
     @Volatile private var releasedAt = 0L
@@ -102,7 +106,10 @@ class AudioCaptureService : Service() {
                         liveKey = if (mode == "live") credentials.get("voice-${settings.liveProvider}").orEmpty() else "")
                 }
                 if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return@launch
-                val created = connection.create(config, operation, editor, { event -> scope.launch { events.withLock { receive(event.toString()) } } }, { if (verbose) android.util.Log.i(TAG, "transport: $it") })
+                val created = connection.create(config, operation, editor, { event ->
+                    val number = if (event.optString("type") in WORDS) textsArrived.incrementAndGet() else textsArrived.get()
+                    scope.launch { events.withLock { receive(event.toString(), number) } }
+                }, { if (verbose) android.util.Log.i(TAG, "transport: $it") })
                 transport = created
                 // The shared HTTP client is built on first use; keep that and the Live socket setup off the main thread.
                 withContext(Dispatchers.IO) { created.open() }
@@ -110,7 +117,8 @@ class AudioCaptureService : Service() {
             catch (_: Exception) { error("Cannot connect. Check your connection and voice settings.") }
         }
     }
-    private suspend fun receive(text: String) {
+    /** [number] counts the texts up to and including this event. */
+    private suspend fun receive(text: String, number: Int) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
         try {
             val event = JSONObject(text)
@@ -122,16 +130,16 @@ class AudioCaptureService : Service() {
                     transportReady = true
                     if (verbose) android.util.Log.i(TAG, "transport ready after ${SystemClock.uptimeMillis() - startedAt}ms, buffered=${backlog.size} frames")
                 }
-                "interim" -> { updateVoice { it.copy(interim = event.getString("text")) }; streamLive() }
-                "final" -> { updateVoice { it.copy(finalText = event.getString("text"), interim = "") }; streamLive() }
+                "interim" -> { updateVoice { it.copy(interim = event.getString("text")) }; streamLive(number) }
+                "final" -> { updateVoice { it.copy(finalText = event.getString("text"), interim = "") }; streamLive(number) }
                 // A status line from the transport, such as a provider that is busy. The session goes on.
                 "notice" -> updateVoice { it.copy(message = event.getString("text")) }
                 "processing" -> updateVoice { it.copy(message = if (it.mode == "ai") "Writing your answer…" else "Finishing…") }
                 "result" -> {
                     if (event.getString("operationId") != operation || event.getLong("editorSession") != editor) return
-                    if (VoiceSession.state.value.mode == "live" && !DictationCoordinator.awaitLiveReady(editor, operation)) {
-                        error("Live typing stopped: editor or cursor changed. Copy available text."); return
-                    }
+                    if (VoiceSession.state.value.mode == "live" && !typingStopped && !DictationCoordinator.awaitLiveReady(editor, operation)) stopTyping()
+                    // The user can cancel during that wait, and a cancelled dictation is not kept.
+                    if (ended || !VoiceSession.owns(operation)) return
                     ended = true; timeout?.cancel()
                     val output = event.getString("text"); val transcript = event.getString("transcript")
                     val outcome = DictationCoordinator.confirm(DictationCoordinator.deliver(editor, output, operation))
@@ -272,12 +280,21 @@ class AudioCaptureService : Service() {
             if (!ended) error("Could not finish in time. Try again.")
         }
     }
-    private suspend fun streamLive() {
+    /** Types the words so far. Each write waits until the app shows the one before it, so words that a newer text replaced are skipped. */
+    private suspend fun streamLive(number: Int) {
         val state = VoiceSession.state.value
-        if (state.mode != "live") return
+        if (state.mode != "live" || typingStopped) return
         val text = listOf(state.finalText, state.interim).filter { it.isNotBlank() }.joinToString(" ")
-        if (text.isNotEmpty() && (!DictationCoordinator.awaitLiveReady(editor, operation) ||
-                !DictationCoordinator.stream(editor, text, operation))) error("Live typing stopped: editor or cursor changed. Copy available text.")
+        if (text.isEmpty()) return
+        if (!DictationCoordinator.awaitLiveReady(editor, operation)) { stopTyping(); return }
+        if (number == textsArrived.get() && !DictationCoordinator.stream(editor, text, operation)) stopTyping()
+    }
+    /** The cursor or the field changed under Live. Typing on could land in the wrong place, so it ends; the recording does not. */
+    private fun stopTyping() {
+        if (ended || !VoiceSession.owns(operation)) return
+        typingStopped = true
+        DictationCoordinator.stopLive(editor, operation)
+        updateVoice { it.copy(message = "Typing stopped, your words are kept") }
     }
     private fun error(message: String) {
         if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return
@@ -307,6 +324,8 @@ class AudioCaptureService : Service() {
         const val ACTION_CANCEL = "app.odicto.CANCEL_RECORDING"
         const val EXTRA_OPERATION = "operationId"; const val EXTRA_SESSION = "editorSession"; private const val CHANNEL = "odicto-recording"; private const val TAG = "OdictoCapture"
         private const val FINISH_FLUSH_MS = 10_000L
+        /** The events that carry the words so far. */
+        private val WORDS = setOf("interim", "final", "result")
         private const val BYTES_PER_SECOND = 32_000L
         /** The longest recording: what one request to a provider may carry. */
         private const val LIMIT_BYTES = 295 * BYTES_PER_SECOND

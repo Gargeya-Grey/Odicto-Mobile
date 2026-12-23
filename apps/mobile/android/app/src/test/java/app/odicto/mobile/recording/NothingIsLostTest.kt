@@ -117,6 +117,50 @@ class NothingIsLostTest {
         assertEquals("Both fingers", field.text)
     }
 
+    /** It used to end the recording on the spot, and everything said after that was gone. */
+    @Test fun movingTheCursorDuringLiveStopsTheTypingAndKeepsEveryWord() = bench("Dear Anna, ", "live") {
+        start(locked = true); speak(500)
+        provider.tell("interim", "I will be"); pass(50)
+        assertEquals("Dear Anna, I will be", field.text)
+        field.touch(4)
+        provider.tell("interim", "I will be there"); pass(300)
+        assertEquals("the recording goes on", "recording", ui.phase)
+        assertEquals("Typing stopped, your words are kept", ui.message)
+        field.type("est")
+        assertEquals("the user's own typing leaves the dictated words alone", "Dearest Anna, I will be", field.text)
+        provider.tell("interim", "I will be there at six"); pass(300)
+        speak(500); release()
+        answer("I will be there at six.")
+        assertEquals("Dearest Anna, I will be", field.text)
+        assertEquals(DeliveryOutcome.REJECTED_STALE, ui.delivery)
+        assertEquals("I will be there at six.", ui.finalText)
+        assertTrue(ui.message, ui.message.startsWith("Typing stopped early · Copy has all your words"))
+        assertEquals(listOf("I will be there at six."), history().map { it.text })
+    }
+
+    @Test fun leavingTheFieldDuringLiveKeepsEveryWord() = bench(mode = "live") {
+        start(); speak(500)
+        provider.tell("interim", "On my"); pass(50)
+        microphone.open = true
+        field.service.onFinishInput(); finished()
+        provider.tell("interim", "On my way"); pass(300)
+        answer("On my way home")
+        assertEquals("On my", field.text)
+        assertEquals(listOf("On my way home"), history().map { it.text })
+    }
+
+    /** Each write waits until the app shows the one before it, so without this the typing falls further and further behind the voice. */
+    @Test fun anAppThatIsSlowToShowTextGetsOnlyTheNewestWords() = bench(mode = "live") {
+        field.connection.appliesAfterMs = 100
+        start(); speak(500)
+        listOf("One", "One two", "One two three", "One two three four", "One two three four five").forEach { provider.tell("interim", it) }
+        pass(500)
+        assertEquals(listOf("One", "One two three four five"), field.connection.composed.distinct())
+        assertEquals("One two three four five", field.text)
+        release(); answer("One two three four five.")
+        assertEquals("One two three four five.", field.text)
+    }
+
     @Test fun theTimeLimitWarnsFirstAndThenFinishesWithAReason() = bench {
         start(locked = true)
         speak(264_000)

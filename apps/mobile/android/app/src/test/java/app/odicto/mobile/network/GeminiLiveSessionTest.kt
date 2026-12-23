@@ -640,6 +640,17 @@ class GeminiLiveSessionTest {
         assertRescuedAll(rig)
     }
 
+    @Test fun withoutAConnectionLiveSaysSoAndDoesNotCallGoogleBusy() {
+        val rig = Rig()
+        rig.session.open()
+        for (wait in GeminiLiveSession.RECONNECT_DELAYS_MS) { rig.sockets.fail(error = java.net.UnknownHostException("no network")); rig.runLater(wait) }
+        rig.sockets.fail(error = java.net.UnknownHostException("no network"))
+        assertEquals("No connection. Your words will appear when you finish.", rig.of("notice").single().getString("text"))
+        assertTrue("the recording goes on", rig.feed(3_200))
+        rig.session.finish()
+        assertRescuedAll(rig)
+    }
+
     @Test fun aRescueFailureEndsWithOneErrorCarryingTheProviderMessage() {
         val rejected = Rig(rescue = arrayOf(Reply.Http(401)))
         rejected.session.open()

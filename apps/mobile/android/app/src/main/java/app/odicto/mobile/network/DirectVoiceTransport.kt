@@ -121,7 +121,7 @@ class DirectVoiceTransport internal constructor(
         get() = (speech?.finishBudgetMs ?: GeminiTranscriber.budgetMs(0L)) + FINISH_MARGIN_MS + if (config.mode == "ai") ANSWER_WAIT_MS else 0L
 
     private fun transcriber(key: String) = GeminiTranscriber(key, languages, vocabulary, streamClient, repeatClient, log,
-        onRetry = { emit(JSONObject().put("type", "notice").put("text", "Gemini is busy. Retrying.")) }, pause = pause)
+        notice = ::notice, pause = pause)
 
     override fun open() {
         checkSetting(config.mode in listOf("raw", "ai", "live")) { "Choose Raw, AI, or Live." }
@@ -143,7 +143,7 @@ class DirectVoiceTransport internal constructor(
             val warm = listOfNotNull(ConnectionPrewarmer.GROQ.takeIf { groq },
                 ConnectionPrewarmer.OPENROUTER.takeIf { config.mode == "ai" && config.provider == "openrouter" })
             if (warm.isNotEmpty()) try { prewarm(warm) } catch (_: Exception) {}
-            val engine: SpeechEngine = if (groq) GroqTranscriber(config.speechKey, config.spokenLanguage, config.hinglishOutput, vocabulary, this.client, groqFormatClient, log)
+            val engine: SpeechEngine = if (groq) GroqTranscriber(config.speechKey, config.spokenLanguage, config.hinglishOutput, vocabulary, this.client, groqFormatClient, log, ::notice, pause)
                 else transcriber(config.speechKey)
             synchronized(this) { if (cancelled) return; speech = engine }
             engine.start()
@@ -194,7 +194,8 @@ class DirectVoiceTransport internal constructor(
         catch (e: Exception) {
             // The class only: a parser's message can quote the response, and transcripts stay out of the log.
             log("provider call failed: ${e.javaClass.simpleName} (mode=${config.mode}, provider=${config.provider}, model=${config.model})")
-            fail("Provider connection failed. Check your internet connection and try again.")
+            // Once there is a transcript, only the answer is missing.
+            fail(if (transcript.isNotEmpty()) "The connection was lost. Your transcript is available to copy." else "Provider connection failed. Check your internet connection and try again.")
         }
     }
 
@@ -266,7 +267,7 @@ class DirectVoiceTransport internal constructor(
                 throw ProviderFailure("$provider did not answer in time. Your transcript is available to copy.")
             }
             log("answer attempt=${attempt + 1} status=http_$busy")
-            emit(JSONObject().put("type", "notice").put("text", "$provider is busy. Retrying."))
+            notice("$provider is busy. Retrying.")
             pause(ANSWER_RETRY_DELAYS_MS[attempt++])
         }
     }
@@ -278,6 +279,7 @@ class DirectVoiceTransport internal constructor(
             .put("text", output).put("transcript", transcript))
     }
     private fun emit(value: JSONObject) { if (!cancelled) event(value) }
+    private fun notice(text: String) = emit(JSONObject().put("type", "notice").put("text", text))
     private fun fail(message: String) { if (!completed) emit(JSONObject().put("type", "error").put("message", message)) }
 
     /** The wait for a Live final is over. Gemini Live takes the final it has, or finishes through `gemini-transcribe-1`. */

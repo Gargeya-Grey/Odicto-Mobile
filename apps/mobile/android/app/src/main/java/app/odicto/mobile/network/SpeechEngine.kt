@@ -1,5 +1,9 @@
 package app.odicto.mobile.network
 
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+
 /**
  * One recording's speech-to-text for Raw and AI. [DirectVoiceTransport] feeds it PCM while the user speaks and asks
  * for the words on release. [GeminiTranscriber] and [GroqTranscriber] are the two engines.
@@ -20,4 +24,17 @@ internal interface SpeechEngine {
     fun abandon()
     /** [abandon], and ends a request that is running. Closing a socket can block, so call it off the main thread. */
     fun cancel()
+}
+
+/**
+ * A phone without a connection: airplane mode, a lift, a change of network. The provider got nothing, so asking again costs
+ * nothing and can never write words twice. A finished recording therefore waits for the connection instead of being lost.
+ */
+internal object NoConnection {
+    /** How long a finished recording waits. */
+    const val LIMIT_MS = 25_000L
+    const val WAITING = "No connection. Trying again…"
+    const val GAVE_UP = "No internet connection. Connect and dictate again."
+    /** True when the phone found no way to the provider. A timeout is not proof: the provider may have the request. */
+    fun isWhy(error: Throwable?) = error is UnknownHostException || error is ConnectException || error is NoRouteToHostException
 }

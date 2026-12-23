@@ -33,7 +33,7 @@ class KeyboardStatusPresentation {
     private fun summary(value: VoiceUi): String = when {
         value.phase == "done" -> when (value.delivery) {
             DeliveryOutcome.CONFIRMED -> "Text inserted"
-            DeliveryOutcome.REJECTED_STALE -> "Not inserted · Tap Copy"
+            DeliveryOutcome.REJECTED_STALE -> if (value.mode == "live") "Typing stopped · Tap Copy" else "Not inserted · Tap Copy"
             else -> "Typed · Copy if missing"
         }
         // A recording carries a message only when something needs attention; the row still says what is happening.
