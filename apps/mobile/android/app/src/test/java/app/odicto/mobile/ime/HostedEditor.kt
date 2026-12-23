@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.Selection
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -36,6 +37,8 @@ internal class HostedEditor(
     cursor: Int = initial.length,
     selectionEnd: Int = cursor,
     private var type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+    /** What else the app says about its field, such as what its Enter key does. */
+    private val describe: EditorInfo.() -> Unit = {},
 ) : AutoCloseable {
     private val owner = Robolectric.buildService(OdictoImeService::class.java).create()
     private val main = Handler(Looper.getMainLooper())
@@ -56,7 +59,9 @@ internal class HostedEditor(
     private var rewritten = initial
     private lateinit var root: View
     private var pressedAt = 0L
-    private var finger = 0f to 0f
+    private class Finger(val id: Int, var at: Pair<Float, Float>)
+    /** The fingers on the keys, in the order in which they came down. */
+    private val fingers = mutableListOf<Finger>()
 
     init {
         VoiceSession.update { VoiceUi() }
@@ -67,6 +72,7 @@ internal class HostedEditor(
     private fun info() = EditorInfo().apply {
         inputType = type; packageName = "host.app"
         initialSelStart = selection.first; initialSelEnd = selection.second
+        describe()
     }
 
     /**
@@ -115,26 +121,47 @@ internal class HostedEditor(
         return (row.left + key.left + key.width / 2f) to (row.top + key.top + key.height / 2f)
     }
 
-    private fun touch(action: Int) {
-        val event = MotionEvent.obtain(pressedAt, SystemClock.uptimeMillis(), action, finger.first, finger.second, 0)
+    /** Sends [action] for the finger at [index], with every other finger where it rests. */
+    private fun send(action: Int, index: Int = fingers.lastIndex) {
+        val properties = fingers.map { MotionEvent.PointerProperties().apply { id = it.id; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        val places = fingers.map { MotionEvent.PointerCoords().apply { x = it.at.first; y = it.at.second; pressure = 1f; size = 1f } }
+        val event = MotionEvent.obtain(pressedAt, SystemClock.uptimeMillis(), action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            fingers.size, properties.toTypedArray(), places.toTypedArray(), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         try { keys.dispatchTouchEvent(event) } finally { event.recycle() }
     }
 
-    /** A finger goes down on a key and stays there until [lift]. */
-    fun press(name: String) { finger = centre(name); pressedAt = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN) }
+    /** A finger goes down on a key and stays there until [lift]. A second one can come down beside it. */
+    fun press(name: String) {
+        val at = centre(name)
+        fingers += Finger((fingers.maxOfOrNull { it.id } ?: -1) + 1, at)
+        if (fingers.size == 1) { pressedAt = SystemClock.uptimeMillis(); send(MotionEvent.ACTION_DOWN) }
+        else send(MotionEvent.ACTION_POINTER_DOWN)
+    }
 
     /** The finger moves to another key in small steps, as a swipe does. */
     fun slideTo(name: String) {
-        val from = finger
+        val finger = fingers.last()
+        val from = finger.at
         val to = centre(name)
         for (step in 1..8) {
             pause(4)
-            finger = (from.first + (to.first - from.first) * step / 8f) to (from.second + (to.second - from.second) * step / 8f)
-            touch(MotionEvent.ACTION_MOVE)
+            finger.at = (from.first + (to.first - from.first) * step / 8f) to (from.second + (to.second - from.second) * step / 8f)
+            // A move speaks for every finger, so it carries no index.
+            send(MotionEvent.ACTION_MOVE, 0)
         }
     }
 
-    fun lift() = touch(MotionEvent.ACTION_UP)
+    /** The finger that came down last leaves the keys. */
+    fun lift() {
+        send(if (fingers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP)
+        fingers.removeAt(fingers.lastIndex)
+    }
+
+    /** The finger that came down first leaves the keys, and the others stay. */
+    fun liftFirst() {
+        send(MotionEvent.ACTION_POINTER_UP, 0)
+        fingers.removeAt(0)
+    }
 
     /** One quick tap on each key, with all that follows from it. */
     fun tap(vararg names: String) = names.forEach { press(it); lift(); pause(60) }
@@ -198,6 +225,9 @@ internal class HostedEditor(
         val composed = mutableListOf<String>()
         /** Every key that was sent as a key, by its code. */
         val pressedKeys = mutableListOf<Int>()
+        /** Every action that the Enter key asked the app for, by its code. */
+        val actions = mutableListOf<Int>()
+        override fun performEditorAction(actionCode: Int): Boolean { actions += actionCode; return true }
         override fun sendKeyEvent(event: KeyEvent): Boolean {
             if (event.action == KeyEvent.ACTION_DOWN) pressedKeys += event.keyCode
             return true

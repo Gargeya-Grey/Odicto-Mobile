@@ -98,6 +98,9 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
     /** The owner says the next letter will be a capital (sentence start). Shown like a one-shot shift. */
     private var autoShift = false
     private var lockOnNextTap = false
+    /** The finger that rests on Shift, or -1. Every letter typed beside it is a capital. */
+    private var shiftId = -1
+    private var shiftUsed = false
     private var onAutoShiftRefused: (() -> Unit)? = null
     private var lastShiftTap = 0L
     /** Drawn in [dispatchDraw] so the letter is visible on every row, including the top one. */
@@ -341,12 +344,22 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
 
     fun currentShift(): Boolean = activePage == Page.LETTERS && upperCase()
 
-    private fun upperCase(): Boolean = capsLocked || oneShot || autoShift
+    private fun upperCase(): Boolean = capsLocked || oneShot || autoShift || shiftId != -1
 
     private fun consumeOneShot() {
         lockOnNextTap = false
+        if (shiftId != -1) { shiftUsed = true; return }
         if (!oneShot || capsLocked) return
         oneShot = false
+        relabel()
+    }
+
+    /** A Shift that was held for the letters typed meanwhile ends with them. Only tapped, it stays for the next one. */
+    private fun releaseShift(ownerId: Int) {
+        if (ownerId == -1 || shiftId != ownerId) return
+        shiftId = -1
+        if (shiftUsed) oneShot = false
+        shiftUsed = false
         relabel()
     }
 
@@ -761,6 +774,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             }
             KeyLatencyProbe.hit(touchAtNanos, android.os.SystemClock.elapsedRealtimeNanos())
         }
+        if (cell.spec.key == Key.SHIFT) shiftId = if (primary) primaryId else secondaryId
         if (!primary) {
             secondaryCell = cell
             cell.cap.setPressedVisual(true)
@@ -1074,6 +1088,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         secondaryCell = null
         if (cell?.cap !== activeCell?.cap) cell?.cap?.setPressedVisual(false)
         releaseRepeat(secondaryId)
+        releaseShift(secondaryId)
         secondaryId = -1
     }
 
@@ -1325,6 +1340,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         activeCell = null
         if (cell?.cap !== secondaryCell?.cap) cell?.cap?.setPressedVisual(false)
         releaseRepeat(primaryId)
+        releaseShift(primaryId)
     }
 
     private fun gapPx(): Int = (keyGapDp() * density).toInt().coerceAtLeast(1)

@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.os.VibrationEffect
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +36,7 @@ class HapticsPreparationTest {
         }
     }
 
-    @Before fun clear() {
+    @Before @After fun clear() {
         CountingVibrator.capabilityCalls = 0
         CountingVibrator.rejectCapability = false
         CountingVibrator.rejectRequest = false

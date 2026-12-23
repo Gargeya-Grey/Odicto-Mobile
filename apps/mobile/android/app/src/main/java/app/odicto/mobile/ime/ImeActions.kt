@@ -8,7 +8,7 @@ import android.view.inputmethod.EditorInfo
  *
  * A search box, a Go button, or Send is an editor action. Enter inserts a newline when the field
  * is multiline, when it asks for no action, when it listens to keys only (a terminal), or when it sets
- * [EditorInfo.IME_FLAG_NO_ENTER_ACTION].
+ * [EditorInfo.IME_FLAG_NO_ENTER_ACTION]. An app can also name an action of its own, with its own code.
  */
 internal object ImeActions {
     enum class Kind(val label: String?, val code: Int) {
@@ -23,8 +23,15 @@ internal object ImeActions {
 
     fun resolve(info: EditorInfo?): Kind {
         if (info == null) return Kind.NEWLINE
-        return resolve(info.inputType, info.imeOptions)
+        val kind = resolve(info.inputType, info.imeOptions)
+        return if (kind == Kind.NEWLINE && ownAction(info)) Kind.DONE else kind
     }
+
+    /** What the app is told when the key is pressed: the code of its own action, else that of [kind]. */
+    fun code(info: EditorInfo?, kind: Kind): Int = if (info != null && ownAction(info)) info.actionId else kind.code
+
+    private fun ownAction(info: EditorInfo): Boolean =
+        !info.actionLabel.isNullOrBlank() && info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0
 
     fun resolve(inputType: Int, imeOptions: Int): Kind {
         if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return Kind.NEWLINE

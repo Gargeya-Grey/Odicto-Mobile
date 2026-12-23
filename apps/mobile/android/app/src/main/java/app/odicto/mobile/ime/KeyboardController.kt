@@ -69,18 +69,21 @@ class KeyboardController(
     private val cursorAcknowledgments = ArrayDeque<Int>()
     private var voiceControl: VoiceControlView? = null
     private var lastNotice = 0L
-    private var lastWasSpace = false
+    /** The space before the cursor: typed, or [GIVEN] with a word from the strip. [NONE] once anything else happens. */
+    private enum class LastSpace { NONE, TYPED, GIVEN }
+    private var lastSpace = LastSpace.NONE
     private var emojiPage: String = PAGE_RECENT
     private var fadeNextEmojiPage = false
     private val editorTail = EditorTail()
     private var enterKind = ImeActions.Kind.NEWLINE
+    private var enterCode = EditorInfo.IME_ACTION_NONE
     /** The field takes more than one line, so a hold on its action key types a new line. */
     private var enterNewLine = false
     private var deleteBurst = false
     private var deleteConnection: InputConnection? = null
     private val editorSession = EditorSessionState()
     private val deleteRepeat = DeleteRepeatCoordinator()
-    /** Null until a cursor move. A typing run then needs no read of the field. */
+    /** Whether the next letter is a capital by itself. Null when only the text before the cursor can tell. */
     private var sentenceCap: Boolean? = null
     private val hideNoticeTask = Runnable { hideNotice() }
     private var appearance: Triple<String, String, Int>? = null
@@ -97,8 +100,8 @@ class KeyboardController(
     private val pasteSlot: View = root.findViewById(R.id.ime_paste)
     private val contentSlot: View = root.findViewById(R.id.ime_content)
     private val pasteChip = PasteChip(root.findViewById(R.id.ime_paste), ::pasteSuggested, ::dismissPaste)
-    /** False in fields that hold an identifier (email, address, user name): no capital is added there. */
-    private var capsField = false
+    /** None in fields that hold an identifier (email, address, user name): no capital is added there. */
+    private var capitals = TypingAssist.Capitals.NONE
     private var capsProbedAt = -1L
     private var queuedCapsProbe = -1L
     private val capsProbe = Runnable {
@@ -239,6 +242,7 @@ class KeyboardController(
         editorSession.reset(connectionProvider(), start, end)
         editorTail.clear()
         sentenceCap = if (EditorPolicy.typingAssistPermits(info)) null else false
+        lastSpace = LastSpace.NONE
         describe(info)
         if (!emptied) keyboard.setShifted(false)
         show(EditorKeyboard.page(info))
@@ -258,8 +262,9 @@ class KeyboardController(
         capability(functionRow.findViewById(R.id.function_mic), EditorPolicy.permits(info))
         capability(functionRow.findViewById(R.id.function_emoji), EditorPolicy.emojiPermits(info))
         capability(functionRow.findViewById(R.id.function_clipboard), EditorPolicy.clipboardPermits(info))
-        capsField = EditorPolicy.autoCapPermits(info)
+        capitals = EditorPolicy.capitals(info)
         enterKind = ImeActions.resolve(info)
+        enterCode = ImeActions.code(info, enterKind)
         val enterLabel = ImeActions.displayLabel(info, enterKind)
         enterNewLine = ImeActions.offersNewLine(info, enterKind)
         keyViews.forEach { it.setEnterAction(enterKind, enterLabel, enterNewLine) }
@@ -288,6 +293,7 @@ class KeyboardController(
                 selectionEnd = end
                 editorTail.clear()
                 sentenceCap = if (EditorPolicy.typingAssistPermits(editorInfo)) null else false
+                lastSpace = LastSpace.NONE
                 capsProbedAt = -1L
                 clearSpelling(updateView = false)
                 // A symbol or a mark still being chosen would now replace something the app wrote.
@@ -318,7 +324,7 @@ class KeyboardController(
         deleteBurst = false
         editorTail.clear()
         sentenceCap = null
-        capsField = false
+        capitals = TypingAssist.Capitals.NONE
         closePanels()
         // Hidden while there is no field; the offer itself is kept for the next one.
         refreshPaste()
@@ -388,6 +394,7 @@ class KeyboardController(
         resetCursorWindow()
         editorTail.clear()
         sentenceCap = null
+        lastSpace = LastSpace.NONE
         selectionStart = start
         selectionEnd = end
         syncAutoShift()
@@ -398,9 +405,15 @@ class KeyboardController(
      * asking the field, null when only a read of the text before the cursor can tell.
      */
     private fun pendingCapital(): Boolean? {
-        if (!capsField || !EditorPolicy.typingAssistPermits(editorInfo) || editorSession.ambiguous) return false
-        sentenceCap?.let { return it }
-        return editorTail.knownSuffix()?.let { TypingAssist.shouldAutoCap(it.takeLast(CAPS_CONTEXT)) }
+        if (!EditorPolicy.typingAssistPermits(editorInfo) || editorSession.ambiguous) return false
+        return capital { editorTail.knownSuffix()?.takeLast(CAPS_CONTEXT) }
+    }
+
+    /** The same after the text that [before] gives, which is asked for only when it matters. */
+    private fun capital(before: () -> String?): Boolean? = when (capitals) {
+        TypingAssist.Capitals.NONE -> false
+        TypingAssist.Capitals.CHARACTERS -> sentenceCap ?: true
+        else -> sentenceCap ?: before()?.let { TypingAssist.shouldAutoCap(it, capitals) }
     }
 
     /**
@@ -481,7 +494,7 @@ class KeyboardController(
             selectionStart = -1
             selectionEnd = -1
             sentenceCap = false
-            lastWasSpace = false
+            lastSpace = LastSpace.NONE
         }
         val assist = EditorPolicy.typingAssistPermits(editorInfo) && !editorSession.ambiguous
         if (spec.key != OdictoKeyboardView.Key.BACKSPACE) correctionUndo = null
@@ -491,19 +504,17 @@ class KeyboardController(
         when (spec.key) {
             OdictoKeyboardView.Key.CHARACTER -> {
                 var text = spec.output
-                if (assist && capsField && text.length == 1 && text[0].isLetter()) {
-                    val cap = sentenceCap ?: TypingAssist.shouldAutoCap(
-                        editorTail.textBefore(CAPS_CONTEXT) { readBefore(connection, TAIL) },
-                    )
-                    if (cap && text[0].isLowerCase()) text = text.uppercase()
+                if (assist && text.length == 1 && text[0].isLetter() &&
+                    capital { editorTail.textBefore(CAPS_CONTEXT) { readBefore(connection, TAIL) } } == true) text = text.uppercase()
+                // A mark that ends the word takes the place of the space that a picked word brought along.
+                if (lastSpace != LastSpace.GIVEN || !TypingAssist.closesWord(text) ||
+                    replaceBeforeCursor(connection, " ", text, epoch) == GlideEdit.SKIPPED) write(connection, text, spec, epoch)
+                sentenceCap = when {
+                    !assist -> false
+                    capitals == TypingAssist.Capitals.CHARACTERS -> null
+                    else -> TypingAssist.capitalAfter(text)
                 }
-                write(connection, text, spec, epoch)
-                sentenceCap = if (assist) when {
-                    text.endsWith("\n") || text.endsWith(". ") || text.endsWith("! ") || text.endsWith("? ") -> true
-                    text.lastOrNull()?.let { it.isLetter() || it.isDigit() } == true -> false
-                    else -> null
-                } else false
-                lastWasSpace = false
+                lastSpace = LastSpace.NONE
                 updateSpellingWord()
             }
             OdictoKeyboardView.Key.SPACE -> {
@@ -511,8 +522,8 @@ class KeyboardController(
                 val replacement = word?.takeIf { it != keepOriginal && spellingAllowed() && !strippedOfView() }?.let(::autocorrectFor)
                 keepOriginal = null
                 if (word != null && replacement != null && replaceSpelling(connection, word, "$replacement ") != SpellingEdit.SKIPPED) {
-                    lastWasSpace = true
-                    sentenceCap = false
+                    lastSpace = LastSpace.TYPED
+                    sentenceCap = null
                     refreshSpelling()
                     return
                 }
@@ -521,20 +532,22 @@ class KeyboardController(
                 // The space was pressed for the field before that, so it is not typed.
                 if (connectionProvider() !== connection || editorSession.epoch != epoch) return
                 val before = if (assist) editorTail.textBefore(8) { readBefore(connection, TAIL) } else ""
-                if (lastWasSpace && TypingAssist.periodForSecondSpace(before)) {
+                if (lastSpace == LastSpace.TYPED && TypingAssist.periodForSecondSpace(before)) {
                     deleteBackwards(connection)
                     write(connection, ". ", epoch = epoch)
                     sentenceCap = true
-                } else {
+                } else if (lastSpace != LastSpace.GIVEN || !before.endsWith(' ')) {
+                    // After a word from the strip this space is already there.
                     write(connection, " ", epoch = epoch)
+                    sentenceCap = if (assist) null else false
                 }
-                lastWasSpace = true
+                lastSpace = LastSpace.TYPED
             }
             OdictoKeyboardView.Key.ENTER -> {
                 clearSpelling(updateView = false)
                 // A held action key asks for a new line (its spec carries one): the action is not sent then.
                 val newLine = spec.output == "\n" && enterNewLine
-                if (!newLine && enterKind != ImeActions.Kind.NEWLINE && connection.performEditorAction(enterKind.code)) {
+                if (!newLine && enterKind != ImeActions.Kind.NEWLINE && connection.performEditorAction(enterCode)) {
                     editorTail.clear()
                     sentenceCap = if (assist) null else false
                 } else if (EditorPolicy.keysOnly(editorInfo)) {
@@ -543,7 +556,7 @@ class KeyboardController(
                     write(connection, "\n", epoch = epoch)
                     sentenceCap = assist
                 }
-                lastWasSpace = false
+                lastSpace = LastSpace.NONE
             }
             OdictoKeyboardView.Key.BACKSPACE -> {
                 if (EditorPolicy.keysOnly(editorInfo)) {
@@ -567,7 +580,7 @@ class KeyboardController(
                 if (spec.repeatOrdinal == 0) startDeleteBurst(connection)
                 sentenceCap = if (assist) null else false
                 deleteBackwards(connection, spec.repeatOrdinal)
-                lastWasSpace = false
+                lastSpace = LastSpace.NONE
             }
             OdictoKeyboardView.Key.SHIFT -> keyboard.cycleShift()
             OdictoKeyboardView.Key.NUMBERS -> show(OdictoKeyboardView.Page.NUMBERS)
@@ -653,7 +666,7 @@ class KeyboardController(
         if (!PersonalDictionary.add(context, word)) { refreshSpelling(); return }
         // The saved word is never corrected; keeping it also covers an engine that has not reloaded.
         spellingWord?.takeIf { it.text == word }?.let { keepOriginal = it }
-        onKey(OdictoKeyboardView.KeySpec(OdictoKeyboardView.Key.SPACE, "Space", " ", 1f))
+        giveSpace()
         notice("Saved “$word” to your dictionary.")
     }
 
@@ -674,7 +687,13 @@ class KeyboardController(
         if (!spellingAllowed()) { clearSpelling(); return }
         feedback()
         keepOriginal = word
+        giveSpace()
+    }
+
+    /** Ends a word that was chosen on the strip with a space, as a picked suggestion does. */
+    private fun giveSpace() {
         onKey(OdictoKeyboardView.KeySpec(OdictoKeyboardView.Key.SPACE, "Space", " ", 1f))
+        if (lastSpace == LastSpace.TYPED) lastSpace = LastSpace.GIVEN
     }
 
     private fun onAssistanceCovered(covered: Boolean) {
@@ -781,8 +800,8 @@ class KeyboardController(
         // A picked word ends the word with a space, unless text already follows (mid-sentence edit).
         val atEnd = runCatching { connection.getTextAfterCursor(1, 0)?.toString() }.getOrNull()?.isEmpty() == true
         if (replaceSpelling(connection, word, if (atEnd) "$replacement " else replacement) == SpellingEdit.APPLIED) {
-            lastWasSpace = atEnd
-            sentenceCap = false
+            lastSpace = if (atEnd) LastSpace.GIVEN else LastSpace.NONE
+            sentenceCap = null
         }
         refreshSpelling()
     }
@@ -794,8 +813,8 @@ class KeyboardController(
         if (result == SpellingEdit.APPLIED) {
             keepOriginal = SpellingWord(undo.original, selectionStart, editorSession.epoch)
             spellingWord = keepOriginal
-            lastWasSpace = false
-            sentenceCap = false
+            lastSpace = LastSpace.NONE
+            sentenceCap = null
         }
         correctionUndo = null
         refreshSpelling()
@@ -1211,7 +1230,7 @@ class KeyboardController(
             while (cursorAcknowledgments.size > 64) cursorAcknowledgments.removeFirst()
             editorTail.clear()
             sentenceCap = null
-            lastWasSpace = false
+            lastSpace = LastSpace.NONE
             invalidateHeldLetter()
             feedback()
             syncAutoShift()
@@ -1267,7 +1286,7 @@ class KeyboardController(
         correctionUndo = null
         finishDeleteBurst()
         val epoch = editorSession.epoch
-        val assist = EditorPolicy.typingAssistPermits(editorInfo)
+        val capsLock = gesture.capsLock || capitals == TypingAssist.Capitals.CHARACTERS
         val title: Boolean
         val start: Int
         val inserted: String
@@ -1278,9 +1297,11 @@ class KeyboardController(
                 notice("Couldn't confirm the swipe. Check the text.")
                 return
             }
-            title = held.text.first().isUpperCase()
-            val spaced = needsGlideSpace(before.dropLast(held.text.length).lastOrNull())
-            inserted = (if (spaced) " " else "") + glideCase(words[0], title, gesture.capsLock)
+            // With a space in front of it, the word can start a sentence that the letter alone did not.
+            val previous = before.dropLast(held.text.length)
+            val spaced = needsGlideSpace(previous.lastOrNull())
+            title = held.text.first().isUpperCase() || spaced && TypingAssist.shouldAutoCap("$previous ", capitals)
+            inserted = (if (spaced) " " else "") + glideCase(words[0], title, capsLock)
             start = held.end - held.text.length
             if (replaceBeforeCursor(connection, held.text, inserted, epoch) != GlideEdit.APPLIED) return
         } else {
@@ -1292,10 +1313,10 @@ class KeyboardController(
             }
             val previous = editorTail.textBefore(CAPS_CONTEXT) { readBefore(connection, TAIL) }
             if (connectionProvider() !== connection || editorSession.epoch != epoch) return
-            title = anchor?.output?.firstOrNull()?.isUpperCase() == true ||
-                assist && capsField && !editorSession.ambiguous && (sentenceCap ?: TypingAssist.shouldAutoCap(previous))
             val spaced = needsGlideSpace(previous.lastOrNull())
-            inserted = (if (spaced) " " else "") + glideCase(words[0], title, gesture.capsLock)
+            title = anchor?.output?.firstOrNull()?.isUpperCase() == true || !editorSession.ambiguous &&
+                (if (spaced) TypingAssist.shouldAutoCap("$previous ", capitals) else capital { previous } == true)
+            inserted = (if (spaced) " " else "") + glideCase(words[0], title, capsLock)
             start = selectionStart
             write(connection, inserted, epoch = epoch)
             if (start < 0 || selectionStart != start + inserted.length) {
@@ -1306,10 +1327,10 @@ class KeyboardController(
         invalidateHeldLetter()
         // The shift that capitalised the word is spent, as a tapped letter spends it. Caps lock stays.
         if (!gesture.capsLock) keyboard.setShifted(false)
-        sentenceCap = false
-        lastWasSpace = false
+        sentenceCap = null
+        lastSpace = LastSpace.NONE
         lastGlide = GlideCommit(connection, editorSession.epoch, editGeneration, start, inserted, inserted.startsWith(" "),
-            words, words[0], title, gesture.capsLock, decoded.literal)
+            words, words[0], title, capsLock, decoded.literal)
         feedback()
         refreshSpelling()
     }
@@ -1379,7 +1400,7 @@ class KeyboardController(
             selectionStart = -1
             selectionEnd = -1
             lastGlide = null
-            notice("Couldn't confirm the swiped word. Check the text.")
+            notice("Couldn't confirm the last change. Check the text.")
             return GlideEdit.UNVERIFIED
         }
         editorTail.afterDelete(selectionStart, expected.length)
@@ -1389,8 +1410,8 @@ class KeyboardController(
         selectionEnd = cursor
         editorSession.submitted(EditorSessionState.Snapshot(cursor, cursor, editorTail.knownSuffix(), editorTail.complete),
             if (replacement.isEmpty()) expected.length else 0, replacement.isEmpty(), SystemClock.uptimeMillis())
-        sentenceCap = if (replacement.isEmpty()) null else false
-        lastWasSpace = false
+        sentenceCap = null
+        lastSpace = LastSpace.NONE
         return GlideEdit.APPLIED
     }
 
