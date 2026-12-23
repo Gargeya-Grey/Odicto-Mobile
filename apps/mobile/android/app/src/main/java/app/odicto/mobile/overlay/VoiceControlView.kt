@@ -680,8 +680,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(tapHint)
-                if (ui.phase == "processing") return true
                 finger = e.getPointerId(0); downX = e.rawX; downY = e.rawY; moving = false; held = false; target = ""
+                if (ui.phase == "processing") return true
                 mic.scaleX = 0.94f; mic.scaleY = 0.94f
                 if (!ui.busy) postDelayed(beginHold, VoiceGestureTiming.HOLD_MS)
                 return true

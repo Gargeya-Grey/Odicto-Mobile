@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ApplicationProvider
+import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.dictation.VoiceUi
 import app.odicto.mobile.overlay.VoiceControlView
 import org.junit.Assert.*
@@ -38,6 +39,23 @@ class CompactVoiceChromeTest {
         assertTrue(visible(view).any { it.contentDescription == "Cancel recording" })
         assertTrue(visible(view).any { it.contentDescription == "Finish recording" })
         assertEquals(view.dp(48), view.requiredHeight)
+    }
+
+    /** The narrow row has no room for a Cancel button, so there the microphone itself is one while the words are on their way. */
+    @Test fun aTapOnTheMicrophoneCancelsWhileTheWordsAreOnTheirWay() {
+        val previous = VoiceSession.state.value
+        val view = VoiceControlView(context, true)
+        try {
+            view.setKeyboardCompact(true)
+            VoiceSession.update { VoiceUi(phase = "processing", mode = "raw") }
+            view.render(VoiceSession.state.value)
+            val mic = visible(view).single { it.contentDescription == "Processing voice" }
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(0, 40, action, 10f, 10f, 0)
+                mic.dispatchTouchEvent(event); event.recycle()
+            }
+            assertEquals("idle", VoiceSession.state.value.phase)
+        } finally { VoiceSession.update { previous } }
     }
 
     @Test fun imePlacesMicImmediatelyBesidePolishAtTheEdgeAndLabelsSelection() {
