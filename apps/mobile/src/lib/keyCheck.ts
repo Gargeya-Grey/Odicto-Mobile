@@ -68,3 +68,28 @@ export async function testKeys(
   });
   return test;
 }
+
+/** `key-refused`: a provider said that a new key is wrong, so nothing was saved. */
+export type SaveOutcome = 'saved' | 'failed' | 'key-refused';
+
+/**
+ * Test the new keys, then `store` everything, or nothing at all when one key
+ * was refused. `store` gets the words about keys that were not confirmed.
+ */
+export async function saveAfterTest(
+  keys: KeyValues,
+  check: Parameters<typeof testKeys>[1],
+  store: (note: string) => Promise<boolean>,
+): Promise<{ outcome: SaveOutcome; rejected: KeyValues }> {
+  const { rejected, notes } = await testKeys(keys, check);
+  const names = Object.keys(rejected) as KeyName[];
+  if (names.length > 0)
+    return {
+      outcome: 'key-refused',
+      rejected: Object.fromEntries(
+        names.map((name) => [name, `Nothing was saved. ${rejected[name]}`]),
+      ),
+    };
+  const stored = await store(notes.join(' '));
+  return { outcome: stored ? 'saved' : 'failed', rejected: {} };
+}

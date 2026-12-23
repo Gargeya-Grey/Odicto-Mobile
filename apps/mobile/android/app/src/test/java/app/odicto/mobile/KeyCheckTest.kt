@@ -54,7 +54,9 @@ class KeyCheckTest {
 
     @Test fun aWrongKeyIsRefused() {
         val wrong = KeyCheckResult(KeyVerdict.REJECTED, KeyCheck.WRONG_KEY)
-        for (provider in KeyCheck.PROVIDERS) assertEquals(wrong, check(provider, code = 401))
+        for (provider in listOf("openai", "groq"))
+            assertEquals(wrong, check(provider, code = 401, body = """{"error":{"code":"invalid_api_key"}}"""))
+        assertEquals("OpenRouter gives no reason", wrong, check("openrouter", code = 401))
         val google = """{"error":{"code":400,"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"""
         assertEquals("Google calls a wrong key a bad request", wrong, check("gemini", code = 400, body = google))
     }
@@ -69,6 +71,8 @@ class KeyCheckTest {
             assertEquals("asked once, and no redirect is followed", 1, requests.size)
         }
         assertEquals("a bad request that is not about the key", KeyVerdict.UNKNOWN, check("gemini", code = 400).verdict)
+        assertEquals("a working key from an address that is not allowed", KeyVerdict.UNKNOWN,
+            check("openai", code = 401, body = """{"error":{"code":"ip_not_authorized"}}""").verdict)
     }
 
     @Test fun aPhoneThatIsOfflineDoesNotRefuseTheKey() {

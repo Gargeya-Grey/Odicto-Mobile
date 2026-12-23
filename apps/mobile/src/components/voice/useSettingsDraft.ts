@@ -1,6 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { voice, type VoiceSettings } from '../../native/voice';
-import { testKeys, type KeyName, type KeyValues } from '../../lib/keyCheck';
+import {
+  saveAfterTest,
+  type KeyName,
+  type KeyValues,
+  type SaveOutcome,
+} from '../../lib/keyCheck';
 import {
   commitVocabulary,
   editVocabulary,
@@ -18,9 +23,6 @@ import {
   type FormField,
   type FormValues,
 } from './useVoiceSettings';
-
-/** `key-refused`: a provider said that a new key is wrong, so nothing was saved. */
-export type SaveOutcome = 'saved' | 'failed' | 'key-refused';
 
 const NO_KEYS: Record<KeyName, string> = {
   geminiKey: '',
@@ -47,10 +49,8 @@ export function useSettingsDraft(
   const [vocabulary, setVocabulary] = useState<VocabularyDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  // A refusal belongs to the exact text that was tested; editing the field ends it.
-  const [refused, setRefused] = useState<
-    Partial<Record<KeyName, { text: string; message: string }>>
-  >({});
+  // What to say at each refused key. Any change to that key's text ends it.
+  const [refused, setRefused] = useState<KeyValues>({});
   const vocabularyState =
     vocabulary ?? vocabularyDraft(settings?.vocabularyHints ?? []);
   const polishModels = useRef<PolishModels>({});
@@ -69,13 +69,12 @@ export function useSettingsDraft(
   }, []);
   const setKey = useCallback((name: KeyName, text: string) => {
     setKeys((current) => ({ ...current, [name]: text }));
+    setRefused((current) => ({ ...current, [name]: undefined }));
   }, []);
-  const keyError = (name: KeyName): string | null => {
-    const refusal = refused[name];
-    return refusal && refusal.text === keys[name].trim()
-      ? refusal.message
-      : null;
-  };
+  const keyError = (name: KeyName): string | null => refused[name] ?? null;
+  const firstRefused = (Object.keys(NO_KEYS) as KeyName[]).find(
+    (name) => refused[name],
+  );
   const resetPolishModels = useCallback(() => {
     polishModels.current = {};
   }, []);
@@ -140,33 +139,21 @@ export function useSettingsDraft(
       if (text) sent[name] = text;
     }
     setSaving(true);
-    let note = '';
-    if (Object.keys(sent).length > 0) {
-      setTesting(true);
-      const test = await testKeys(sent, (request) => voice.checkKey(request));
+    setTesting(Object.keys(sent).length > 0);
+    setRefused({});
+    const { outcome, rejected } = await saveAfterTest(
+      sent,
+      (request) => voice.checkKey(request),
+      (note) => {
+        setTesting(false);
+        return saveForm(fields, sent, note);
+      },
+    ).finally(() => {
       setTesting(false);
-      const wrong = Object.keys(test.rejected) as KeyName[];
-      if (wrong.length > 0) {
-        setRefused(
-          Object.fromEntries(
-            wrong.map((name) => [
-              name,
-              {
-                text: sent[name] ?? '',
-                message: `Nothing was saved. ${test.rejected[name]}`,
-              },
-            ]),
-          ),
-        );
-        setSaving(false);
-        return 'key-refused';
-      }
-      note = test.notes.join(' ');
-    }
-    const saved = await saveForm(fields, sent, note).finally(() =>
-      setSaving(false),
-    );
-    if (saved) {
+      setSaving(false);
+    });
+    setRefused(rejected);
+    if (outcome === 'saved') {
       setVocabulary(null);
       setEdits((current) => {
         const next = { ...current };
@@ -181,7 +168,7 @@ export function useSettingsDraft(
         return next;
       });
     }
-    return saved ? 'saved' : 'failed';
+    return outcome;
   }, [keys, saveForm, settings, value, vocabularyState]);
 
   const changeVocabulary = (input: string, composing = false) =>
@@ -216,6 +203,7 @@ export function useSettingsDraft(
     keys,
     setKey,
     keyError,
+    firstRefused,
     dirty,
     discard,
     save,

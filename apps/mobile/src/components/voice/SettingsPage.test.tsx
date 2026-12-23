@@ -49,14 +49,18 @@ const update: UpdateStatus = {
   failed: false,
 };
 
+type Draft = ReturnType<typeof useSettingsDraft>;
 function Harness({
   topic,
   settings,
+  state,
 }: {
   topic: SettingsTopic | null;
   settings: VoiceSettings;
+  state?: (draft: Draft) => Partial<Draft>;
 }) {
-  const draft = useSettingsDraft(settings, async () => true);
+  const own = useSettingsDraft(settings, async () => true);
+  const draft = { ...own, ...state?.(own) };
   return (
     <SettingsPage
       settings={settings}
@@ -83,9 +87,10 @@ function Harness({
 const page = (
   topic: SettingsTopic | null,
   patch: Partial<VoiceSettings> = {},
+  state?: (draft: Draft) => Partial<Draft>,
 ) =>
   renderToStaticMarkup(
-    <Harness topic={topic} settings={{ ...base, ...patch }} />,
+    <Harness topic={topic} settings={{ ...base, ...patch }} state={state} />,
   );
 
 describe('Settings list', () => {
@@ -140,6 +145,33 @@ describe('Settings topics', () => {
   it('shows the steps and the page of the provider only with the open field', () => {
     expect(page('keys')).not.toContain('voice-key-steps');
     expect(page('keys')).not.toContain('href=');
+  });
+
+  it('holds the key still while it is tested and saved', () => {
+    const typed = (saving: boolean) =>
+      page('keys', {}, (draft) => ({
+        keys: { ...draft.keys, geminiKey: 'typed' },
+        saving,
+      }));
+    const field = /<input[^>]*type="password"[^>]*>/;
+    const button = (text: string) =>
+      new RegExp(`<button[^>]*disabled=""[^>]*>${text}</button>`);
+    expect(typed(true).match(field)?.[0]).toContain('readonly=""');
+    expect(typed(true)).toMatch(button('Cancel'));
+    expect(typed(true)).toMatch(button('Remove saved key'));
+    expect(typed(false).match(field)?.[0]).not.toContain('readonly');
+    expect(typed(false)).not.toMatch(button('Cancel'));
+  });
+
+  it('shows a refusal at its own field', () => {
+    const html = page('keys', {}, (draft) => ({
+      keys: { ...draft.keys, geminiKey: 'typed', groqKey: 'typed' },
+      keyError: (name) => (name === 'groqKey' ? 'Nothing was saved.' : null),
+    }));
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
+    expect(html).toMatch(
+      /aria-describedby="voice-groqKey-error[^"]*"[^>]*aria-invalid="true"/,
+    );
   });
 
   it('puts the speech choices on one page and names a missing key there', () => {

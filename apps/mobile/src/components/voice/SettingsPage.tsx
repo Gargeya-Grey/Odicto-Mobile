@@ -202,6 +202,17 @@ function KeyRow({
   const source = KEY_SOURCE[name];
   const error = draft.keyError(name);
   const errorId = `voice-${name}-error`;
+  // Bring the refused key to the user: the row can be off screen, or on a page that just opened.
+  const toFix = Boolean(error) && draft.firstRefused === name;
+  useEffect(() => {
+    if (!toFix) return;
+    // After the page's own scroll to the top.
+    const frame = requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+      input.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [toFix]);
   const close = () => {
     draft.setKey(name, '');
     setOpen(false);
@@ -252,6 +263,8 @@ function KeyRow({
                   type="password"
                   value={value}
                   onChange={(event) => draft.setKey(name, event.target.value)}
+                  // What was tested is what is saved: no change while a save runs.
+                  readOnly={draft.saving}
                   placeholder={isSet ? 'New key' : 'Paste your key'}
                   aria-describedby={
                     [error && errorId, describedBy].filter(Boolean).join(' ') ||
@@ -275,6 +288,7 @@ function KeyRow({
                       className="voice-link"
                       data-tone="danger"
                       aria-label={`Remove saved ${provider} key`}
+                      disabled={draft.saving}
                       onClick={() => {
                         onRemove();
                         close();
@@ -283,7 +297,12 @@ function KeyRow({
                       Remove saved key
                     </button>
                   )}
-                  <button type="button" className="voice-link" onClick={close}>
+                  <button
+                    type="button"
+                    className="voice-link"
+                    disabled={draft.saving}
+                    onClick={close}
+                  >
                     Cancel
                   </button>
                 </div>

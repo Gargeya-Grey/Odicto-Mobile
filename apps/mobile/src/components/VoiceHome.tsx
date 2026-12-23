@@ -67,8 +67,9 @@ function NoticeToast({
 
 /** Closes the phone's keyboard, so the page behind it shows again. */
 function endTyping() {
-  if (document.activeElement instanceof HTMLElement)
-    document.activeElement.blur();
+  const field = document.activeElement;
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+    field.blur();
 }
 
 /** Settings writes its own titles: the list of topics, and each topic. */

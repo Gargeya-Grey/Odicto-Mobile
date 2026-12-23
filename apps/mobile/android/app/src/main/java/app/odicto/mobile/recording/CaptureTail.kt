@@ -43,10 +43,6 @@ internal object CaptureTail {
     fun nextRead(frameBytes: Int, framesRead: Long, stopFrame: Long): Int =
         if (stopFrame == Long.MAX_VALUE) frameBytes else ((stopFrame - framesRead) * 2).coerceIn(2L, frameBytes.toLong()).toInt()
 
-    /** The next stop frame: one step on while a voice still [sounds] and the extra time is not used up, else unchanged. */
-    fun extended(framesRead: Long, stopFrame: Long, extraMs: Long, sounds: () -> Boolean): Long =
-        if (framesRead >= stopFrame && extraMs < MAX_EXTRA_MS && sounds()) framesRead + STEP_MS * RATE / 1000 else stopFrame
-
     fun done(framesRead: Long, stopFrame: Long, waitedMs: Long) = framesRead >= stopFrame || waitedMs >= MAX_WAIT_MS
 
     /**

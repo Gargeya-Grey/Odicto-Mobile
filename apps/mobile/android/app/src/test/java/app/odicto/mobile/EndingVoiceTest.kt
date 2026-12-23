@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
 import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.sin
 
 class EndingVoiceTest {
@@ -60,18 +61,51 @@ class EndingVoiceTest {
         }
     }
 
-    @Test fun theTailGrowsInStepsWhileTheVoiceSoundsAndNeverPastItsLimit() {
-        assertEquals("before the first stop frame nobody asks", 10_000L, CaptureTail.extended(9_999, 10_000, 0) { error("asked too early") })
-        assertEquals("a finished voice adds nothing", 10_000L, CaptureTail.extended(10_000, 10_000, 0) { false })
-        var stop = 10_000L; var extra = 0L; var steps = 0
-        while (true) {
-            val next = CaptureTail.extended(stop, stop, extra) { true }
-            if (next == stop) break
-            assertEquals(640L, next - stop)
-            stop = next; extra += CaptureTail.STEP_MS; steps++
+    /** Room noise whose loudness moves every 20 ms, as a real room does. */
+    private fun room(ms: Int): DoubleArray {
+        var gain = 1.0
+        return DoubleArray(ms * 16) { i ->
+            if (i % 320 == 0) gain = 10.0.pow(random.nextGaussian() * 3.5 / 20)
+            random.nextGaussian() * 60 * gain
         }
-        assertEquals(9, steps)
-        assertEquals(CaptureTail.MAX_EXTRA_MS, extra)
-        assertTrue("the whole tail and the capture delay fit in the wait that always ends it", CaptureTail.TAIL_MS + extra + 100 <= CaptureTail.MAX_WAIT_MS)
+    }
+
+    @Test fun longPausesDoNotTurnTheRoomIntoAVoice() {
+        repeat(20) { assertFalse("run $it", sounds(room(10_000) + tone(800, 4_000.0) + room(300))) }
+        repeat(20) { assertTrue("run $it", sounds(room(10_000) + tone(800, 4_000.0))) }
+    }
+
+    /** Runs a release the way the capture loop does. Returns the milliseconds recorded after the stop request. */
+    private fun recordedAfterRelease(sound: DoubleArray, releaseMs: Int, frameBytes: Int): Long {
+        val bytes = pcm(sound)
+        val ending = EndingVoice()
+        val request = releaseMs * 16L
+        var stop = Long.MAX_VALUE; var framesRead = 0L
+        while (true) {
+            if (stop == Long.MAX_VALUE && framesRead >= request) stop = request + CaptureTail.TAIL_MS * CaptureTail.RATE / 1000
+            val count = CaptureTail.nextRead(frameBytes, framesRead, stop)
+            val at = (framesRead * 2).toInt()
+            ending.add(bytes.copyOfRange(at, at + count), count); framesRead += count / 2
+            if (stop == Long.MAX_VALUE) continue
+            stop = ending.extend(framesRead, stop)
+            if (CaptureTail.done(framesRead, stop, 0)) return (framesRead - request) / 16
+        }
+    }
+
+    @Test fun aReleaseInsideTheLastWordRecordsTheWordToItsEnd() {
+        // The last word runs from 1,700 to 2,000 ms.
+        val sound = speech(4) + noise(1_000, 20.0)
+        for (frameBytes in listOf(640, 1_280)) {
+            val recorded = recordedAfterRelease(sound, 1_750, frameBytes)
+            assertTrue("$recorded ms", recorded in 250L..390L)
+            assertEquals("a word that had ended adds nothing", CaptureTail.TAIL_MS, recordedAfterRelease(sound, 2_000, frameBytes))
+        }
+    }
+
+    @Test fun aVoiceThatNeverStopsEndsAtTheLimit() {
+        val sound = speech(4) + tone(2_000, 4_000.0)
+        assertEquals(CaptureTail.TAIL_MS + CaptureTail.MAX_EXTRA_MS, recordedAfterRelease(sound, 2_000, 1_280))
+        assertTrue("the whole tail and the capture delay fit in the wait that always ends it",
+            CaptureTail.TAIL_MS + CaptureTail.MAX_EXTRA_MS + 100 <= CaptureTail.MAX_WAIT_MS)
     }
 }

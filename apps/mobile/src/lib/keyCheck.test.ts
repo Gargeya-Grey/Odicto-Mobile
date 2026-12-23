@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { KEY_SOURCE, testKeys } from './keyCheck';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { KEY_SOURCE, saveAfterTest, testKeys } from './keyCheck';
 
 const works = { verdict: 'works' as const, message: '' };
 const wrong = { verdict: 'rejected' as const, message: 'Wrong key.' };
@@ -40,6 +40,61 @@ describe('testKeys', () => {
     );
     expect(failed.rejected).toEqual({});
     expect(failed.notes).toEqual(['Odicto could not test the key.']);
+  });
+});
+
+describe('saveAfterTest', () => {
+  const store = vi.fn(async (_note: string) => true);
+  beforeEach(() => store.mockClear());
+
+  it('stores nothing at all when one key is refused', async () => {
+    await expect(
+      saveAfterTest(
+        { geminiKey: 'g', groqKey: 'q' },
+        async (request) => (request.provider === 'groq' ? wrong : works),
+        store,
+      ),
+    ).resolves.toEqual({
+      outcome: 'key-refused',
+      rejected: { groqKey: 'Nothing was saved. Wrong key.' },
+    });
+    expect(store).not.toHaveBeenCalled();
+  });
+
+  it('stores a key that nobody could test, and says so', async () => {
+    const saved = await saveAfterTest(
+      { groqKey: 'q' },
+      async () => offline,
+      store,
+    );
+    expect(saved).toEqual({ outcome: 'saved', rejected: {} });
+    expect(store).toHaveBeenCalledExactlyOnceWith('No connection.');
+  });
+
+  it('stores after the test, once, and without a test when no key changed', async () => {
+    const order: string[] = [];
+    await saveAfterTest(
+      { geminiKey: 'g' },
+      async () => {
+        order.push('test');
+        return works;
+      },
+      async () => Boolean(order.push('store')),
+    );
+    expect(order).toEqual(['test', 'store']);
+    const check = vi.fn(async () => works);
+    await saveAfterTest({}, check, store);
+    expect(check).not.toHaveBeenCalled();
+    expect(store).toHaveBeenCalledExactlyOnceWith('');
+  });
+
+  it('reports a save that failed on the phone', async () => {
+    const saved = await saveAfterTest(
+      {},
+      async () => works,
+      async () => false,
+    );
+    expect(saved.outcome).toBe('failed');
   });
 });
 
