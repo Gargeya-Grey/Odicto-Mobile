@@ -373,7 +373,7 @@ Installed and checked on SM-S928B, Android 16/API 36. APK SHA256: `a1e9ba7512e37
 - PASS by direct interaction and visual inspection: floating and IME controls coexist; floating AI selection synchronizes both surfaces; overlay stays clear of expanded typing controls; switch button selects Samsung HoneyBoard. Odicto and Raw were restored, with an empty generated fixture and collapsed voice bar left ready.
 - NOT CHECKED: fresh spoken provider delivery, additional personal host apps/OEMs, physical touch/haptic latency, or quantified animation performance. Automated/synthetic recording-state checks do not establish live speech acceptance.
 
-Evidence and the observation fallback receipt are retained in `work/gc-artifacts/voice-first-20261010-984c7d79/`. `acceptance.md` maps requirements to proof, failures and limits; `source-identity.json` identifies task product files. Shared observer writes were denied by folder permissions, so the local receipt remains authoritative for this task's handoff. No cleanup/deletion was performed.
+The local evidence folder was `work/gc-artifacts/voice-first-20261010-984c7d79/` (deleted on 24 Dec 2026). `acceptance.md` maps requirements to proof, failures and limits; `source-identity.json` identifies task product files. Shared observer writes were denied by folder permissions, so the local receipt remains authoritative for this task's handoff. No cleanup/deletion was performed.
 
 ## Gemini Text Polish — signed release candidate, 2026-10-31
 
@@ -384,7 +384,7 @@ Evidence and the observation fallback receipt are retained in `work/gc-artifacts
 - PARTIAL voice observation: a single Raw microphone test inserted the synthetic phrase with extra words. The phrase was recognized, but transcription accuracy was not a clean pass; no transcript was recorded in this evidence. A voice test can add an entry to device-local history.
 - NOT CHECKED: the complete release checklist, including clipboard eviction/clearing, the personal banking app, browser installation with Play Protect, protected fields, recovery/expiry, accessibility, wide layouts, and the update-card journey. A draft release page was opened in the phone browser, but no APK asset was observed there, so the browser-install check did not run.
 - RELEASE: the owner explicitly approved publishing with the remaining checks skipped. Version 1.7.1 was published as a pre-release on October 31, 2026, with the signed APK and checksum.
-- The original release keyboard and provider/model choices were restored, and the temporary host field was cleared. No existing clipboard or history was cleared. Evidence and the local observation fallback receipt are under `work/gc-artifacts/polish-provider-release-01a190ff/` and `outputs/handoffs/polish-provider-release-01a190ff.json`.
+- The original release keyboard and provider/model choices were restored, and the temporary host field was cleared. No existing clipboard or history was cleared. The local evidence folder was deleted on 24 Dec 2026.
 
 ## Typing refinement, 2026-11-29 (no device attached)
 
