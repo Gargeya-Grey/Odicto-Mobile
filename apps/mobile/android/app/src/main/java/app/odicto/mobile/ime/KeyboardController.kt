@@ -225,7 +225,7 @@ class KeyboardController(
         val end = info?.initialSelEnd ?: -1
         val again = restarting && info != null && info.inputType == editorInfo?.inputType &&
             EditorPolicy.permits(info) == EditorPolicy.permits(editorInfo)
-        if (again && goesOn(start, end)) {
+        if (info != null && again && goesOn(info, start, end)) {
             describe(info)
             refreshSpelling()
             return
@@ -277,9 +277,17 @@ class KeyboardController(
      * and a Compose screen move from one field to the next in exactly the same way. It must be where the last key
      * left it, or a character or two away: a formatter adds or takes a separator, and Android drops a letter that
      * was still on its way to the connection before. False for any other place: that field starts afresh.
+     *
+     * The cursor is enough for what the user still has to press. It is not enough to take text away, so nothing that
+     * was remembered about the text before the cursor goes on, and a held Backspace needs [sameField] too.
      */
-    private fun goesOn(start: Int, end: Int): Boolean {
+    private fun goesOn(info: EditorInfo, start: Int, end: Int): Boolean {
         val connection = connectionProvider() ?: return false
+        var text: String? = null
+        if (deleteBurst) {
+            if (EditorPolicy.typingAssistPermits(info)) text = runCatching { connection.getTextBeforeCursor(TAIL, 0)?.toString() }.getOrNull()
+            if (!sameField(info, text) || connectionProvider() !== connection) return false
+        }
         // After a delete in a field that cannot be read, the cursor is unknown until the field reports it.
         val blind = selectionStart < 0
         val expected = if (blind) editorSession.observed.start - editorSession.deleteCount else selectionStart
@@ -289,11 +297,10 @@ class KeyboardController(
                 selectionStart = start
                 selectionEnd = end
             }
-            start > 0 && start == end && expected >= 0 && abs(start - expected) <= FORMAT_REACH -> {
+            start > 0 && start == end && expected > 0 && abs(start - expected) <= FORMAT_REACH -> {
                 editorSession.moved(start, end)
                 selectionStart = start
                 selectionEnd = end
-                editorTail.clear()
                 sentenceCap = if (EditorPolicy.typingAssistPermits(editorInfo)) null else false
                 lastSpace = LastSpace.NONE
                 capsProbedAt = -1L
@@ -305,11 +312,25 @@ class KeyboardController(
             }
             else -> return false
         }
+        editorTail.clear()
+        text?.let { editorTail.seed(it, start); editorSession.seed(it, editorTail.complete) }
         editorSession.rebind(connection)
         heldLetter?.connection = connection
         lastGlide = lastGlide?.copy(connection = connection)
         if (deleteBurst) deleteConnection = connection
         return true
+    }
+
+    /**
+     * Proof for a held Backspace that the field that started again is the one it was pressed in: a delete in the wrong
+     * field cannot be taken back. A field that may be read shows it with [text], what is before its cursor now. A
+     * number, a phone number, a password and Odicto's own fields may not be read. There the app must describe the
+     * field in the same words as before.
+     */
+    private fun sameField(info: EditorInfo, text: String?): Boolean {
+        if (EditorPolicy.typingAssistPermits(info)) return text != null && editorTail.goesOnIn(text, FORMAT_REACH)
+        fun words(of: EditorInfo?) = of?.run { listOf(packageName, fieldId, fieldName, hintText?.toString(), label?.toString(), imeOptions) }
+        return words(info) == words(editorInfo)
     }
 
     fun onFinishInput() {

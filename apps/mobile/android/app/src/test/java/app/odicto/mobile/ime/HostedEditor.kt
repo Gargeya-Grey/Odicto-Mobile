@@ -38,7 +38,7 @@ internal class HostedEditor(
     selectionEnd: Int = cursor,
     private var type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
     /** What else the app says about its field, such as what its Enter key does. */
-    private val describe: EditorInfo.() -> Unit = {},
+    private var describe: EditorInfo.() -> Unit = {},
 ) : AutoCloseable {
     private val owner = Robolectric.buildService(OdictoImeService::class.java).create()
     private val main = Handler(Looper.getMainLooper())
@@ -80,12 +80,13 @@ internal class HostedEditor(
      * connection, and that start is the only report of the new cursor. A web page or a Compose screen moves between
      * two of its fields in the same way.
      */
-    fun replaceText(value: String, cursor: Int = value.length, type: Int = this.type) {
+    fun replaceText(value: String, cursor: Int = value.length, type: Int = this.type, describe: EditorInfo.() -> Unit = this.describe) {
         content.replace(0, content.length, value)
         Selection.setSelection(content, cursor)
         reported = selection
         rewritten = value
         this.type = type
+        this.describe = describe
         connection = Connection().also { it.appliesAfterMs = connection.appliesAfterMs }
         service.onCreateInputMethodInterface().restartInput(connection, info())
         if (::root.isInitialized) { service.onStartInputView(service.currentInputEditorInfo, true); layOut() }
@@ -219,6 +220,8 @@ internal class HostedEditor(
         var readable = true
         /** True behaves like an app that accepts text and then throws it away, as a full field does. */
         var drops = false
+        /** True behaves like an app that writes the text and then answers that it did not. */
+        var saysNo = false
         /** Above zero behaves like an app that carries out what it accepted only a few frames later, still in order. */
         var appliesAfterMs = 0L
         /** Every text that Live put into its composing range, in order. */
@@ -243,12 +246,12 @@ internal class HostedEditor(
             report()
         }
         override fun getEditable(): Editable = content
-        override fun commitText(text: CharSequence?, newCursorPosition: Int) = drops || edit { super@Connection.commitText(text, newCursorPosition) }
+        override fun commitText(text: CharSequence?, newCursorPosition: Int) = drops || edit { super@Connection.commitText(text, newCursorPosition) } && !saysNo
         override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
             composed.add(text.toString())
             return edit { super@Connection.setComposingText(text, newCursorPosition) }
         }
-        override fun finishComposingText() = edit { super@Connection.finishComposingText() }
+        override fun finishComposingText() = edit { super@Connection.finishComposingText() } && !saysNo
         override fun setSelection(start: Int, end: Int) = edit { super@Connection.setSelection(start, end) }
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) = edit { super@Connection.deleteSurroundingText(beforeLength, afterLength) }
         override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) = edit { super@Connection.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }

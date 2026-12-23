@@ -121,6 +121,40 @@ class FieldRefreshTest {
         assertEquals("small letters again", "an emails", f.text)
     }
 
+    /** The cursor of the second field stands exactly where the hold left it in the first one. */
+    @Test fun aHeldBackspaceNeverGoesOnInAnotherField() = field("first answer", rewrites = null).use { f ->
+        f.press("Backspace"); f.pause(30)
+        f.replaceText("hello world")
+        f.pause(1500); f.lift()
+        assertEquals("hello world", f.text)
+    }
+
+    /** One box for each digit of a code: the app moves to the box before when a box is empty. */
+    @Test fun aHeldBackspaceEmptiesOneBoxOfACode() = field("5", type = InputType.TYPE_CLASS_NUMBER, rewrites = null).use { f ->
+        f.press("Backspace"); f.pause(30)
+        f.replaceText("7")
+        f.pause(1500); f.lift()
+        assertEquals("7", f.text)
+    }
+
+    /** A number may not be read, so there the app's own words about its field must still be the same. */
+    @Test fun aHeldBackspaceStopsWhenTheAppNamesAnotherNumberField() = HostedEditor("98765", type = InputType.TYPE_CLASS_PHONE,
+        describe = { hintText = "Home" }).use { f ->
+        f.openKeyboard()
+        f.press("Backspace"); f.pause(30)
+        f.replaceText("4321", describe = { hintText = "Work" })
+        f.pause(1500); f.lift()
+        assertEquals("4321", f.text)
+    }
+
+    /** Two spaces make a full stop, but only after a space that is really there. */
+    @Test fun aSpaceInAnotherFieldTakesNothingAway() = field("hi", rewrites = null).use { f ->
+        f.tap("Space")
+        f.replaceText("abc")
+        f.tap("Space")
+        assertEquals("abc ", f.text)
+    }
+
     @Test fun anotherKindOfFieldStartsAfreshAtTheSameCursor() = field(rewrites = null).use { f ->
         f.tap("Shift", "Shift", "123")
         f.replaceText("", type = InputType.TYPE_CLASS_PHONE)

@@ -11,6 +11,19 @@ internal class EditorTail(private val max: Int = 96) {
         tail = value.takeLast(max)
         complete = cursor >= 0 && cursor == tail!!.length
     }
+    /**
+     * Whether [text], read before the cursor of a field that started again, is this text. The app may have moved its
+     * separators, so only letters and digits count, and the last [reach] of them may be missing on either side: Android
+     * drops a change that was still on its way.
+     */
+    fun goesOnIn(text: String, reach: Int): Boolean {
+        val known = tail ?: return false
+        if (known == text) return true
+        val before = known.filter(Char::isLetterOrDigit)
+        val now = text.filter(Char::isLetterOrDigit)
+        fun same(a: String, b: String) = a.isNotEmpty() && if (complete) a == b else b.endsWith(a)
+        return (0..reach).any { same(before.dropLast(it), now) || same(before, now.dropLast(it)) }
+    }
     fun textBefore(limit: Int, read: () -> String?): String {
         if (tail == null) read()?.let { if (tail == null) seed(it, -1) }
         return tail?.takeLast(limit).orEmpty()
