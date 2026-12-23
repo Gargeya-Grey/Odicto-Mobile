@@ -320,6 +320,7 @@ class OdictoImeService : InputMethodService() {
         }
         voice.keyboardCopyAllowed = ::canCopyRecovery
         voice.keyboardNotice = ::showKeyboardNotice
+        voice.keyboardRefusal = { EditorPolicy.voiceRefusal(currentInputEditorInfo) ?: "Voice is off in this field" }
         polishButton?.setOnClickListener {
             cancelEditorUndo()
             Haptics.tap(this, VoicePreferences.levelOf(VoicePreferences.state.value))

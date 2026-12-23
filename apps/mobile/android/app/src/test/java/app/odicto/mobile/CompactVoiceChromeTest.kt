@@ -51,7 +51,7 @@ class CompactVoiceChromeTest {
             val row = root.findViewById<ViewGroup>(R.id.ime_top_row)
             val voice = (0 until row.childCount).map { row.getChildAt(it) }.filterIsInstance<VoiceControlView>().single()
             val polish = root.findViewById<View>(R.id.ime_polish)
-            val mic = visible(voice).single { it.contentDescription?.startsWith("Hold to speak") == true }
+            val mic = visible(voice).single { it.contentDescription?.startsWith("Dictate") == true }
             assertEquals(voice.dp(48), row.height)
             assertEquals(polish.left, voice.right)
             assertEquals(voice.width, mic.right)
@@ -140,7 +140,7 @@ class CompactVoiceChromeTest {
             val hold = view.javaClass.getDeclaredField("beginHold").apply { isAccessible = true }.get(view) as Runnable
             hold.run()
             hold.run()
-            assertEquals(listOf("Voice unavailable in this field", "Voice unavailable in this field"), notices)
+            assertEquals(listOf("Voice is off in this field", "Voice is off in this field"), notices)
             assertEquals("idle", app.odicto.mobile.dictation.VoiceSession.state.value.phase)
         } finally { app.odicto.mobile.dictation.VoiceSession.update { previous } }
     }

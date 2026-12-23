@@ -26,7 +26,12 @@ data class VoiceUi(val phase: String = "idle", val mode: String = "ai", val lock
     }
     /** True when [other] differs from this state in the microphone level only (a meter tick). */
     fun sameExceptLevel(other: VoiceUi): Boolean = copy(level = other.level) == other
-    fun expireResult(expectedId: String): VoiceUi = if (((phase == "done" && inserted) || (phase == "notice" && finalText.isEmpty() && interim.isEmpty())) && resultId == expectedId && expectedId.isNotEmpty()) VoiceUi(mode = mode) else this
+    fun expireResult(expectedId: String): VoiceUi = when {
+        expectedId.isEmpty() || resultId != expectedId -> this
+        phase == "done" && inserted -> VoiceUi(mode = mode)
+        phase == "notice" -> if (finalText.isEmpty() && interim.isEmpty()) VoiceUi(mode = mode) else copy(phase = "idle", message = "", resultId = "")
+        else -> this
+    }
 }
 object VoiceSession {
     private val previewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -65,12 +70,12 @@ object VoiceSession {
         val editor = DictationCoordinator.activeEditorSession ?: return
         val id = java.util.UUID.randomUUID().toString()
         if (!DictationCoordinator.start(editor, VoicePreferences.state.value.mode == "ai", id)) {
-            showError("Cannot read this selection. Reselect up to 20,000 characters in a supported editor.")
+            showError("AI cannot read this field. Use Raw here, or select up to 20,000 characters.")
             return
         }
         session = editor; operationId = id
         if (VoicePreferences.state.value.mode == "live" && !DictationCoordinator.beginLive()) {
-            fail("This editor cannot accept Live typing. Try Raw mode."); return
+            fail("Live cannot type in this field. Try Raw."); return
         }
         transportActive = true
         mutable.value = VoiceUi("connecting", VoicePreferences.state.value.mode, locked, message = "Connecting…")

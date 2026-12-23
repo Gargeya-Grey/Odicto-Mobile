@@ -159,7 +159,7 @@ class AudioCaptureService : Service() {
             val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
             if (audio.state != AudioRecord.STATE_INITIALIZED) { audio.release(); error("Microphone unavailable"); return false }
             recorder = audio; maxPeak = 0; audio.startRecording()
-            updateVoice { it.copy(phase = "recording", message = "Listening") }
+            updateVoice { it.copy(phase = "recording", message = "") }
             val mode = VoiceSession.state.value.mode
             val frameBytes = CaptureTail.frameBytes(mode)
             backlog = AudioBacklog(CaptureTail.backlogFrames(frameBytes))

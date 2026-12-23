@@ -161,7 +161,7 @@ class OdictoKeyboardLayoutTest {
             val (root, controller, voice) = serviceKeyboard(owner.get(), rtl = true)
             controller.setSpellingStatusVisible(true)
             repeat(2) { measure(root) }
-            val mic = childOf(voice) { it.contentDescription?.startsWith("Hold to speak") == true }
+            val mic = childOf(voice) { it.contentDescription?.startsWith("Dictate") == true }
             val slot = root.findViewById<View>(R.id.ime_assistance)
             val toggle = root.findViewById<View>(R.id.ime_keyboard_toggle)
             assertTrue("slot ${slot.left}..${slot.right} covers the mic at ${voice.left + mic.left}", slot.right <= voice.left + mic.left)

@@ -32,6 +32,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     // Keyboard fails closed until the owning IME supplies its tap-time editor guard.
     var keyboardCopyAllowed: () -> Boolean = { false }
     var keyboardNotice: (String) -> Unit = {}
+    /** Why voice does nothing in the field in use. The owning IME knows the field. */
+    var keyboardRefusal: () -> String = { "Voice is off in this field" }
     var dragStart: (() -> Unit)? = null
     /** Total finger travel in px since the touch went down, not a step: the owner places the microphone from it directly. */
     var drag: ((Float, Float) -> Unit)? = null
@@ -97,7 +99,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private fun cardText(sp: Float) = sp * density * cardScale
     private val status = TextView(context).apply { setTextColor(accentInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(12f)); typeface = if (keyboard) OdictoKeyboardView.typefaceFor(context) else MEDIUM; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     private val preview = TextView(context).apply { setTextColor(strongInk); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, cardText(15f)); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(5), 0, 0) }
-    private val mic = Icon(context, "mic", "Hold to speak. Double tap for options.")
+    private val mic = Icon(context, "mic", "Dictate")
     private var micDetached = false
     private var micFade: ValueAnimator? = null
     private var lastOptionsShown = false
@@ -139,17 +141,27 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private var indicatorIndex = -1
     private val beginHold = Runnable {
         if (moving || ui.busy) return@Runnable
+        // No tick here: the phone ticks when the microphone is live, so nobody speaks into a microphone that is still opening.
+        if (hasField()) { held = true; tapSequence.reset(); VoiceSession.start(context) } else explainNoField()
+        render(VoiceSession.state.value)
+    }
+    /** One short tap starts nothing, so once no second tap can follow it says what does. */
+    private val tapHint = Runnable {
+        if (ui.busy) return@Runnable
+        if (!hasField()) explainNoField()
+        else if (keyboard) keyboardNotice("Hold to speak · Slide left to lock")
+        else VoiceSession.notice("Hold to speak. Slide to the lock to keep talking hands-free.")
+        render(VoiceSession.state.value)
+    }
+    private fun hasField(): Boolean {
         // A restarted process can miss the focus event that opens the session, so resolve it on demand.
         if (DictationCoordinator.activeEditorSession == null) DictationCoordinator.refreshTarget()
-        if (DictationCoordinator.activeEditorSession != null) {
-            held = true; tapSequence.reset(); VoiceSession.start(context); feedback(HapticFeedbackConstants.CLOCK_TICK); render(VoiceSession.state.value)
-        } else {
-            // The control stays on screen but disabled outside supported fields; say why rather than
-            // leaving the user with a microphone that silently ignores the press.
-            if (keyboard) keyboardNotice("Voice unavailable in this field")
-            else VoiceSession.notice("Voice types through the Odicto keyboard. Tap a text field and switch to it to dictate here.")
-            render(VoiceSession.state.value)
-        }
+        return DictationCoordinator.activeEditorSession != null
+    }
+    /** The control stays on screen outside supported fields. A microphone that silently ignores a press looks broken. */
+    private fun explainNoField() {
+        if (keyboard) keyboardNotice(keyboardRefusal())
+        else VoiceSession.notice("Voice types through the Odicto keyboard. Tap a text field and switch to it to dictate here.")
     }
     init {
         if (!keyboard) OverlayPresentation.start(OverlayPresentation.recommendedTimeout(context))
@@ -164,12 +176,15 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         mic.setOnClickListener {
             if (keyboard && compactKeyboard && ui.busy && !ui.active) VoiceSession.cancel(context)
             else if (ui.active) VoiceSession.finish(context)
-            else if (!ui.busy) VoiceSession.start(context, true)
+            else if (!ui.busy) { if (hasField()) VoiceSession.start(context, true) else explainNoField() }
         }
         val optionsAction = View.generateViewId()
         mic.accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
+                // A screen reader's double tap is a click, not a hold: it says what that click does.
+                if (ui.active || !ui.busy) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, if (ui.active) "finish" else "start hands-free"))
                 if (!ui.busy) info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(optionsAction, "Show voice options"))
             }
             override fun performAccessibilityAction(host: View, action: Int, arguments: android.os.Bundle?): Boolean {
@@ -277,9 +292,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         removeCallbacks(collapseTimer)
         if (isAttachedToWindow) OverlayPresentation.remaining()?.let { postDelayed(collapseTimer, it.coerceAtLeast(1)) }
         val showPreview = VoicePreferences.state.value.showTextPreview
-        val explained = value.phase == "error" || value.phase == "notice"
+        // During a recording a message is always a warning, such as a microphone that gives no sound.
+        val explained = value.phase == "error" || value.phase == "notice" || (value.phase == "recording" && value.message.isNotBlank())
         val retained = value.finalText.isNotBlank() || value.interim.isNotBlank()
-        val hasMessage = (value.busy && value.mode != "live") || terminalVisible || (expanded && (retained || explained))
+        val hasMessage = (value.busy && (value.mode != "live" || explained)) || terminalVisible || (expanded && (retained || explained))
         val compactStatus = hasMessage && !showPreview && !explained && !expanded
         // An explanation must stay readable even with the transcript preview turned off, or the user only
         // sees a red X with no reason attached.
@@ -308,12 +324,12 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         val hasPanelSpace = overlayHeightDp >= panelHeightWanted + extra
         val placementKey = if (expanded || hasMessage || value.busy) "${micLeftDp.toInt()}/${screenWidthDp.toInt()}" else "-"
         placementMatters = placementKey != "-"
-        val signature = "${value.phase}:${value.locked}:${value.mode}:$expanded:$hasMessage:$retained:$side:$compactKeyboard:${DictationCoordinator.activeEditorSession}:${VoicePreferences.state.value.mode}:$showPreview:$shortWindow:$hasPanelSpace:$placementKey"
+        val signature = "${value.phase}:${value.locked}:${value.mode}:$expanded:$hasMessage:$retained:$side:$compactKeyboard:${DictationCoordinator.activeEditorSession}:${VoicePreferences.state.value.mode}:$showPreview:$explained:$shortWindow:$hasPanelSpace:$placementKey"
         if (lastLayout == signature) {
             if (!compactKeyboard && hasPanelSpace && showPreview && hasMessage && (value.finalText != previous.finalText || value.interim != previous.interim)) updatePreview(value)
-            if (!value.active && value.message != previous.message) {
-                status.text = statusLine(value, explained, showPreview)
-                if (!compactKeyboard && hasPanelSpace && showPreview && hasMessage) updatePreview(value)
+            if (value.message != previous.message) {
+                status.text = caption(value, compactStatus, explained, showPreview)
+                if (!value.active && !compactKeyboard && hasPanelSpace && showPreview && hasMessage) updatePreview(value)
             }
             mic.level = value.level; return
         }
@@ -389,7 +405,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             panel.gravity = if (compactStatus) Gravity.CENTER_VERTICAL else Gravity.TOP
             preview.visibility = if (showPreview) View.VISIBLE else View.GONE
             preview.maxLines = if (shortWindow) 2 else 3
-            status.text = when { value.locked -> if (compactStatus) "Hands-free" else "Hands-free · Tap mic to finish"; value.phase == "recording" -> "${when (value.mode) { "ai" -> "AI"; "raw" -> "Raw"; else -> "Live" }} · Listening"; else -> statusLine(value, explained, showPreview) }
+            status.text = caption(value, compactStatus, explained, showPreview)
             if (showStatus) {
                 if (showPreview) updatePreview(value)
                 status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
@@ -456,7 +472,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         raw.isEnabled = !value.busy; ai.isEnabled = !value.busy; live.isEnabled = !value.busy
         mic.kind = when {
             hasMessage && !showPreview && value.phase == "done" && value.inserted -> "done"
-            hasMessage && !showPreview && explained -> "error"
+            hasMessage && !showPreview && value.phase == "error" -> "error"
             value.active && value.locked -> "finish"
             value.phase == "processing" || value.phase == "connecting" -> "wait"
             else -> "mic"
@@ -469,12 +485,10 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         lastOptionsShown = optionsShown
         mic.dimmed = noField && optionsShown
         mic.contentDescription = when {
-            keyboard && compactKeyboard && value.busy && !value.active -> "Cancel voice processing"
             value.active -> "Finish recording"
             value.phase == "processing" -> "Processing"
-            DictationCoordinator.activeEditorSession == null -> "Voice unavailable. Focus a supported text field, or enable voice typing in settings. Double tap for settings."
-            keyboard && compactKeyboard -> "Hold to speak. Double tap to open voice settings."
-            else -> "Hold to speak. Double tap for options."
+            DictationCoordinator.activeEditorSession == null -> "Dictate. Needs a text field and the Odicto keyboard."
+            else -> "Dictate"
         }
         if (!keyboard && PressSurface.canAnimate(this)) {
             // transitions.dev dropdown/modal open: what appears fades and scales in on the smooth-out curve, cards
@@ -623,7 +637,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         place(mic, width - cell, 0, cell, 48)
         mic.kind = when { value.active -> "finish"; value.busy -> "wait"; else -> "mic" }
         mic.highlighted = value.active; mic.level = value.level
-        mic.contentDescription = when { value.active -> "Finish recording"; value.busy -> "Processing voice"; else -> "Hold to speak. Double tap for voice settings." }
+        mic.contentDescription = when { value.active -> "Finish recording"; value.busy -> "Processing voice"; DictationCoordinator.activeEditorSession == null -> "Dictate. Off in this field."; else -> "Dictate" }
         mic.alpha = if (!value.busy && DictationCoordinator.activeEditorSession == null) 0.5f else 1f
         if (previous.phase != value.phase) {
             when (value.phase) {
@@ -632,6 +646,13 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 "error" -> feedback(HapticFeedbackConstants.REJECT)
             }
         }
+    }
+
+    private fun caption(value: VoiceUi, compact: Boolean, explained: Boolean, showPreview: Boolean): String = when {
+        value.phase == "recording" && value.message.isNotBlank() -> value.message
+        value.locked -> if (compact) "Hands-free" else "Hands-free · Tap mic to finish"
+        value.phase == "recording" -> "${when (value.mode) { "ai" -> "AI"; "raw" -> "Raw"; else -> "Live" }} · Listening"
+        else -> statusLine(value, explained, showPreview)
     }
 
     /**
@@ -654,6 +675,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         if ((context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                removeCallbacks(tapHint)
                 if (ui.phase == "processing") return true
                 downX = e.rawX; downY = e.rawY; moving = false; held = false; target = ""
                 mic.scaleX = 0.94f; mic.scaleY = 0.94f
@@ -706,7 +728,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                                 if (expanded) OverlayPresentation.collapse() else OverlayPresentation.reopen()
                                 render(ui); feedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
-                        }
+                        } else if (e.eventTime - e.downTime < VoiceGestureTiming.HOLD_MS) postDelayed(tapHint, VoiceGestureTiming.DOUBLE_TAP_MS)
                     }
                 }
                 held = false; return true
@@ -724,7 +746,7 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         return true
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!keyboard) render(ui) }
-    override fun onDetachedFromWindow() { removeCallbacks(collapseTimer); removeCallbacks(beginHold); resizeJob?.let { removeCallbacks(it) }; resizeJob = null; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { removeCallbacks(collapseTimer); removeCallbacks(beginHold); removeCallbacks(tapHint); resizeJob?.let { removeCallbacks(it) }; resizeJob = null; super.onDetachedFromWindow() }
 
     /**
      * The options drawer's body. [reveal] 0..1 grows it outward from [anchor] (the microphone's centre along the pill) to its full
