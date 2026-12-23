@@ -65,6 +65,13 @@ function NoticeToast({
   );
 }
 
+/** Closes the phone's keyboard, so the page behind it shows again. */
+function endTyping() {
+  const field = document.activeElement;
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+    field.blur();
+}
+
 /** Settings writes its own titles: the list of topics, and each topic. */
 const PAGE_TEXT = {
   history: {
@@ -144,6 +151,11 @@ export function VoiceHome() {
   );
   const showSaveBar = page === 'settings' && draft.dirty;
   const app = useRef<HTMLDivElement>(null);
+  // What is on screen when a save answers: testing a key takes a moment, and the user can move on.
+  const shown = useRef({ page, topic });
+  useEffect(() => {
+    shown.current = { page, topic };
+  }, [page, topic]);
 
   // The light status-bar scrim fades in once the page scrolls under it (voice.css).
   useEffect(
@@ -222,6 +234,13 @@ export function VoiceHome() {
     },
     [topics],
   );
+  // From Home straight to the API keys. The list keeps its own entry, so Back goes there first.
+  const openKeys = useCallback(() => {
+    enterHistory('settings');
+    setPage('settings');
+    clearNotice();
+    openTopic('keys');
+  }, [clearNotice, openTopic]);
   // An open Select menu owns a history entry of its own (lib/menuHistory). Its pops, and any
   // entry marked `menu`, only close the menu; they never change the page.
   useEffect(() => {
@@ -278,7 +297,16 @@ export function VoiceHome() {
       if (topic !== 'speech') openTopic('speech');
       return;
     }
-    if (await draft.save()) void refresh();
+    const outcome = await draft.save();
+    if (outcome === 'saved') void refresh();
+    if (outcome !== 'key-refused') return;
+    // The refused key is marked at its field in the API keys topic.
+    if (shown.current.page !== 'settings')
+      notify(
+        'A key did not work, so nothing was saved. See Settings.',
+        'error',
+      );
+    else if (shown.current.topic !== 'keys') openTopic('keys');
   };
 
   const text = page === 'history' ? PAGE_TEXT.history : null;
@@ -330,6 +358,7 @@ export function VoiceHome() {
               onRefreshStatus={refreshOnboarding}
               onOpenHistory={() => go('history')}
               onOpenSettings={() => go('settings')}
+              onOpenKeys={openKeys}
               onCopied={tap}
               onCopyFailed={copyFailed}
               appUpdate={appUpdate.status}
@@ -379,20 +408,28 @@ export function VoiceHome() {
           className="voice-savebar"
           role="region"
           aria-label="Unsaved changes"
+          // A press must not end the typing yet: the tab bar would come back and lift these
+          // buttons away from the finger, so the tap would hit nothing. The tap itself ends it.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={endTyping}
         >
           <div className="voice-savebar-inner">
             <button
               type="button"
               className="voice-btn voice-btn-primary"
-              disabled={saving}
+              disabled={saving || draft.saving}
               onClick={() => void saveChanges()}
             >
-              {saving ? 'Saving…' : 'Save changes'}
+              {draft.testing
+                ? 'Testing key…'
+                : saving
+                  ? 'Saving…'
+                  : 'Save changes'}
             </button>
             <button
               type="button"
               className="voice-btn voice-btn-tertiary"
-              disabled={saving}
+              disabled={saving || draft.saving}
               onClick={draft.discard}
             >
               Discard

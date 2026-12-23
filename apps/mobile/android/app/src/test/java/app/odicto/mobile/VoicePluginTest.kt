@@ -70,6 +70,26 @@ class VoicePluginTest {
         assertEquals("plugin call finished", true, call.finished)
     }
 
+    @Test fun checkKeyAsksOnceReturnsTheVerdictAndNeverRepeatsTheKeyInAnError() {
+        val asked = mutableListOf<Pair<String, String>>()
+        val plugin = VoicePlugin()
+        fun run(provider: String?, key: String?): Call =
+            Call(JSObject().apply { provider?.let { put("provider", it) }; key?.let { put("key", it) } }).also { plugin.checkKey(it); settle(it) }
+        plugin.keyCheck = { provider, key ->
+            asked.add(provider to key)
+            app.odicto.mobile.network.KeyCheckResult(app.odicto.mobile.network.KeyVerdict.REJECTED, "Wrong key")
+        }
+        val refused = run("groq", "  private-key  ")
+        assertEquals(listOf("groq" to "private-key"), asked)
+        assertEquals("rejected", refused.result?.getString("verdict"))
+        assertEquals("Wrong key", refused.result?.getString("message"))
+        assertEquals("Unsupported provider", run("elsewhere", "private-key").error)
+        assertEquals("Enter a key", run("groq", " ").error)
+        assertEquals("neither reached a provider", 1, asked.size)
+        plugin.keyCheck = { _, key -> throw IllegalArgumentException("Unexpected char in $key") }
+        assertEquals("Could not test the key", run("groq", "private-key").error)
+    }
+
     @Test fun personalDictionaryBridgeListsNewestFirstAddsRemovesClearsAndRejectsInvalidWords() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val folder = java.io.File(context.noBackupFilesDir, "dictionary")

@@ -1,20 +1,27 @@
 import type { VoiceSettings } from '../native/voice';
+import { addKeysLabel, type KeyOwner } from './providerKeys';
 import type { Readiness } from './voiceStatus';
 
 export type HomeStatus = {
   tone: Readiness['tone'];
   line: string;
-  /** Which small text button the row shows: scroll to setup, or resume. */
-  action: 'fix' | 'resume' | null;
+  /** Which small text button the row shows: scroll to setup, open the API keys, or resume. */
+  action: 'fix' | 'key' | 'resume' | null;
 };
 
-/** The one short line for the Home status row. */
+/**
+ * The one short line for the Home status row. "Ready" means that a dictation
+ * works now, so a missing key counts as much as a missing permission.
+ */
 export function describeHomeStatus(
   readiness: Readiness | null,
+  missingKeys: KeyOwner[] = [],
 ): HomeStatus | null {
   if (!readiness) return null;
   if (readiness.tone === 'paused')
     return { tone: 'paused', line: 'Paused', action: 'resume' };
+  if (readiness.tone === 'ready' && missingKeys.length > 0)
+    return { tone: 'setup', line: addKeysLabel(missingKeys), action: 'key' };
   if (readiness.tone === 'ready')
     return { tone: 'ready', line: 'Ready to dictate', action: null };
   const keyboard = readiness.items.find((item) => item.key === 'keyboard');

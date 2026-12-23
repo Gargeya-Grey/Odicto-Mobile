@@ -167,6 +167,7 @@ class AudioCaptureService : Service() {
             capture = scope.launch(Dispatchers.IO) {
                 val buffer = ByteArray(frameBytes)
                 var dropping = false
+                val ending = EndingVoice()
                 try {
                     while (isActive && !ended) {
                         val count = audio.read(buffer, 0, CaptureTail.nextRead(buffer.size, framesRead, stopFrame))
@@ -186,8 +187,11 @@ class AudioCaptureService : Service() {
                         var peak = 0
                         for (i in 0 until count - 1 step 2) peak = maxOf(peak, abs(((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 255)).toShort().toInt()))
                         if (peak > maxPeak) maxPeak = peak
+                        ending.add(buffer, count)
                         // The meter must never hold up the next read: a stalled main thread would overrun the microphone.
                         if (!finishing) levels.offer((peak / 10000f).coerceIn(0f, 1f))
+                        // The finger often lifts before the last word has ended: read on while it still sounds.
+                        if (finishing) stopFrame = ending.extend(framesRead, stopFrame)
                         if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break
                         if (audioBytes >= 295L * 32000) { withContext(Dispatchers.Main) { if (VoiceSession.owns(operation)) VoiceSession.finish(this@AudioCaptureService) }; break }
                     }
@@ -196,7 +200,7 @@ class AudioCaptureService : Service() {
                     // A release can land before the handshake finished: hold on briefly so the words that
                     // were already captured still reach the provider instead of being discarded.
                     if (!ended && backlog.isNotEmpty) flushWhenReady()
-                    if (verbose && finishing) android.util.Log.i(TAG, "capture release->tailDone=${SystemClock.uptimeMillis() - releasedAt}ms")
+                    if (verbose && finishing) android.util.Log.i(TAG, "capture release->tailDone=${SystemClock.uptimeMillis() - releasedAt}ms extraMs=${ending.extraMs}")
                 } catch (_: Exception) { if (!finishing && !ended) withContext(Dispatchers.Main) { error("Microphone interrupted. Try again.") } }
             }
             true

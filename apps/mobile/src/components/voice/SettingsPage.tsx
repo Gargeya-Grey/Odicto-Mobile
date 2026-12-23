@@ -14,6 +14,7 @@ import {
   geminiLiveModelLabel,
   normalizeGeminiLiveModel,
 } from '../../lib/liveTranscription';
+import { KEY_SOURCE, type KeyName } from '../../lib/keyCheck';
 import { missingKeyLine } from '../../lib/providerKeys';
 import {
   SETTINGS_TOPICS,
@@ -59,7 +60,6 @@ import { useNow } from './HistoryEntry';
 import { Select, type SelectGroup } from './Select';
 import {
   DEFAULT_OPENROUTER_MODEL,
-  type KeyName,
   type useVoiceSettings,
 } from './useVoiceSettings';
 import type { useSettingsDraft } from './useSettingsDraft';
@@ -168,8 +168,8 @@ function NeedsKey({
 
 /**
  * One provider key. The row is one line until the user asks to add or change
- * the key; only then does the field show. The value is never read back: a
- * saved key shows as "Saved".
+ * the key; only then do the steps and the field show. The value is never read
+ * back: a saved key shows as "Saved".
  */
 function KeyRow({
   label,
@@ -199,6 +199,20 @@ function KeyRow({
   }, [value]);
   const editing = open || value !== '';
   const provider = label.replace(/ key$/, '');
+  const source = KEY_SOURCE[name];
+  const error = draft.keyError(name);
+  const errorId = `voice-${name}-error`;
+  // Bring the refused key to the user: the row can be off screen, or on a page that just opened.
+  const toFix = draft.goToKey === name;
+  useEffect(() => {
+    if (!toFix) return;
+    // After the page's own scroll to the top.
+    const frame = requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+      input.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [toFix]);
   const close = () => {
     draft.setKey(name, '');
     setOpen(false);
@@ -226,6 +240,22 @@ function KeyRow({
         editing
           ? ({ id, describedBy }) => (
               <>
+                <ol className="voice-key-steps">
+                  <li>
+                    Open{' '}
+                    <a
+                      className="voice-key-page"
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {source.page}
+                    </a>{' '}
+                    and sign in.
+                  </li>
+                  <li>Create an API key there and copy it.</li>
+                  <li>Paste it here and save. Odicto tests it first.</li>
+                </ol>
                 <input
                   ref={input}
                   id={id}
@@ -233,13 +263,24 @@ function KeyRow({
                   type="password"
                   value={value}
                   onChange={(event) => draft.setKey(name, event.target.value)}
+                  // What was tested is what is saved: no change while a save runs.
+                  readOnly={draft.saving}
                   placeholder={isSet ? 'New key' : 'Paste your key'}
-                  aria-describedby={describedBy}
+                  aria-describedby={
+                    [error && errorId, describedBy].filter(Boolean).join(' ') ||
+                    undefined
+                  }
+                  aria-invalid={error ? true : undefined}
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
                   autoFocus
                 />
+                {error && (
+                  <p id={errorId} className="voice-key-error" role="alert">
+                    {error}
+                  </p>
+                )}
                 <div className="voice-key-actions">
                   {isSet && (
                     <button
@@ -247,6 +288,7 @@ function KeyRow({
                       className="voice-link"
                       data-tone="danger"
                       aria-label={`Remove saved ${provider} key`}
+                      disabled={draft.saving}
                       onClick={() => {
                         onRemove();
                         close();
@@ -255,7 +297,12 @@ function KeyRow({
                       Remove saved key
                     </button>
                   )}
-                  <button type="button" className="voice-link" onClick={close}>
+                  <button
+                    type="button"
+                    className="voice-link"
+                    disabled={draft.saving}
+                    onClick={close}
+                  >
                     Cancel
                   </button>
                 </div>

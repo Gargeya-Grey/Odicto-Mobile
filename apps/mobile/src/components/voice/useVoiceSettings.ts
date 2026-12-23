@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { voice, type VoiceSettings } from '../../native/voice';
 import { onboarding, type OnboardingStatus } from '../../native/onboarding';
 import { createSerialQueue } from '../../lib/serialQueue';
+import type { KeyName, KeyValues } from '../../lib/keyCheck';
 import { normalizeGeminiLiveModel } from '../../lib/liveTranscription';
 
 export const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-26b-a4b-it:free';
@@ -13,8 +14,6 @@ const RETIRED_OPENROUTER_MODELS = new Set([
   'poolside/laguna-xs-2.1:free',
 ]);
 
-export type KeyName = 'geminiKey' | 'groqKey' | 'openrouterKey' | 'openaiKey';
-export type KeyValues = Partial<Record<KeyName, string>>;
 type NativePatch = Partial<VoiceSettings> & KeyValues;
 
 /** Text settings that wait for an explicit save. */
@@ -259,9 +258,13 @@ export function useVoiceSettings() {
     [enqueue, notify],
   );
 
-  /** Explicit save for text fields and keys. Resolves true when saved. */
+  /** Explicit save for text fields and keys. Resolves true when saved. `note` follows "Saved". */
   const saveForm = useCallback(
-    async (fields: FormValues, keys: KeyValues): Promise<boolean> => {
+    async (
+      fields: FormValues,
+      keys: KeyValues,
+      note = '',
+    ): Promise<boolean> => {
       mutations.current += 1;
       pending.current += 1;
       setSaving(true);
@@ -280,7 +283,7 @@ export function useVoiceSettings() {
           current ? { ...current, ...fields, ...flags } : current,
         );
         tap();
-        notify('Saved');
+        notify(note ? `Saved. ${note}` : 'Saved');
         return true;
       } catch (error) {
         pending.current -= 1;

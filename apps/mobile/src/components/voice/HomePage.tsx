@@ -19,6 +19,11 @@ import {
   pauseLine,
 } from '../../lib/homeStatus';
 import { summarizeEngine } from '../../lib/engineSummary';
+import {
+  addKeysLabel,
+  missingKeys,
+  requiredKeys,
+} from '../../lib/providerKeys';
 import { plural, textStats } from '../../lib/textStats';
 import { summarizeReadiness } from '../../lib/voiceStatus';
 import { AndroidOnboarding } from '../AndroidOnboarding';
@@ -69,6 +74,7 @@ export function HomePage({
   onRefreshStatus,
   onOpenHistory,
   onOpenSettings,
+  onOpenKeys,
   onCopied,
   onCopyFailed,
   appUpdate,
@@ -83,6 +89,7 @@ export function HomePage({
   onRefreshStatus: () => Promise<void> | void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
+  onOpenKeys: () => void;
   onCopied: () => void;
   onCopyFailed: () => void;
   appUpdate: UpdateStatus | null;
@@ -90,7 +97,11 @@ export function HomePage({
   onDismissUpdate: () => void;
 }) {
   const overlaySupported = status?.overlaySupported ?? false;
-  const home = describeHomeStatus(summarizeReadiness(settings, status));
+  const keysToAdd = settings ? missingKeys(settings) : [];
+  const home = describeHomeStatus(
+    summarizeReadiness(settings, status),
+    keysToAdd,
+  );
   const [recent, setRecent] = useState<HistoryItem[] | null>(null);
   const [recentFailed, setRecentFailed] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -165,10 +176,18 @@ export function HomePage({
                 type="button"
                 className="voice-link"
                 onClick={
-                  home.action === 'resume' ? onTogglePause : scrollToSetup
+                  home.action === 'resume'
+                    ? onTogglePause
+                    : home.action === 'key'
+                      ? onOpenKeys
+                      : scrollToSetup
                 }
               >
-                {home.action === 'resume' ? 'Resume' : 'Fix'}
+                {home.action === 'resume'
+                  ? 'Resume'
+                  : home.action === 'key'
+                    ? 'Add'
+                    : 'Fix'}
               </button>
             )}
           </div>
@@ -374,6 +393,15 @@ export function HomePage({
         status={status}
         onRefresh={onRefreshStatus}
         note={false}
+        keys={
+          settings
+            ? {
+                ready: keysToAdd.length === 0,
+                label: addKeysLabel(requiredKeys(settings)),
+                open: onOpenKeys,
+              }
+            : undefined
+        }
       />
       <p className="voice-footnote">
         Audio is used only for your request. History stays on this device. Voice

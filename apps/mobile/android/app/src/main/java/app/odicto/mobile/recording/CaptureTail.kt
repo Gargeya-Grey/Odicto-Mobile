@@ -2,14 +2,18 @@ package app.odicto.mobile.recording
 
 /**
  * How the microphone buffers and when it may stop. After a stop request the capture loop reads on until the audio
- * covers the request plus a short tail, so a word spoken while the finger lifts is not cut off, and it never waits
- * longer than [MAX_WAIT_MS]. Frames are counted from the start of recording at 16 kHz mono.
+ * covers the request plus a short tail, so a word spoken while the finger lifts is not cut off. While a voice still
+ * sounds at that point ([EndingVoice]) it reads on in short steps, and it never waits longer than [MAX_WAIT_MS].
+ * Frames are counted from the start of recording at 16 kHz mono.
  */
 internal object CaptureTail {
     const val RATE = 16_000
     /** Enough to keep a word ending that trails the finger, short enough that release feels immediate. */
     const val TAIL_MS = 120L
     const val MAX_WAIT_MS = 600L
+    /** One step of the longer tail while a voice still sounds, and the most those steps add: about half a second in all. */
+    const val STEP_MS = 40L
+    const val MAX_EXTRA_MS = 360L
     /** Assumed capture delay when Android gives no timestamp (Android 6, or the call fails). */
     private const val FALLBACK_LATENCY_MS = 100L
 

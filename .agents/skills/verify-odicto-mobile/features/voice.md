@@ -14,6 +14,7 @@ Raw, AI, and Live use the keyboard microphone; the floating microphone is option
 - `voice-vocabulary` passes saved vocabulary tags as `customVocabulary` to `gemini-transcribe-1` (Raw and AI) and to Gemini Live.
 - `voice-hinglish` with Hinglish output on writes spoken English words in English spelling and Hindi words in Latin script, on the device.
 - `voice-openai-live` streams through the explicitly chosen OpenAI Live model and key, with the same guarded composing/insertion lifecycle.
+- `voice-last-word`: the microphone stays open for up to 360 ms longer than its fixed 120 ms while the last word still sounds, in every mode and from both microphones.
 
 ## How to get to it (user POV)
 
@@ -32,6 +33,7 @@ Preconditions: a dedicated unlocked target, microphone permission, an eligible s
 - Hold the floating microphone in each voice mode. Once recording begins, keep the thumb over the microphone and verify the visible lock target has a quiet steady halo during silence and expands/brightens with speech, extending slightly outside the disc without clipping. Slide onto the lock and verify it disappears while the existing microphone feedback continues. Repeat release, cancel, connection failure, and a new recording; no lock halo should remain outside unlocked recording. Check light/dark themes and disabled system animations (a steady halo), and confirm the keyboard lock and all hit targets are unchanged.
 - Set Spoken language to Hindi in Settings > Speech. In Raw, dictate a synthetic Hindi phrase, then repeat in AI with a synthetic instruction. Switch to Automatic and repeat with mixed Hindi/English speech. Record the actual transcripts separately from request-wiring tests; the hint does not guarantee script or code-switching accuracy. Verify Live still works independently of this setting.
 - Save a synthetic product name in Vocabulary hints and repeat Raw/AI dictation, observing actual spelling separately from request-wiring tests. Verify removing all hints still permits dictation.
+- Release while the last word of a synthetic phrase is still sounding and check that the word is whole. Repeat with background noise. Then pause for a second before the release and check that the wait is not longer. Cancel during a word: nothing is inserted.
 - For OpenAI Live, privately save a suitable key and select each offered model in turn. Dictate into an isolated host from both keyboard and overlay. Verify partial text, release/finalization without duplicate insertion, cancel, quick release, focus/selection changes, missing/removed key, network failure, and timeout with already typed words retained. Confirm no automatic provider retry. Compare Gemini Live after switching back. Missing credentials or physical hardware remain NOT CHECKED.
 - Lock the microphone and continue speaking through rapid partial updates with each Live model. Verify that delayed editor readback does not interrupt recording, and that a genuine cursor move or field switch stops insertion with Copy recovery. Repeat release during a burst; the final result must not overtake a pending partial update or duplicate text.
 

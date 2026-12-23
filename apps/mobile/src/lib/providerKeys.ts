@@ -41,16 +41,26 @@ const MODE_NAME: Record<VoiceSettings['mode'], string> = {
   live: 'Live',
 };
 
-/** One line that names the saved keys the active mode is missing, or null when none is. */
-export function missingKeyLine(settings: KeySettings | null): string | null {
-  if (!settings) return null;
+/** The keys the active mode needs and the phone does not have. */
+export function missingKeys(settings: KeySettings): KeyOwner[] {
   const saved: Record<KeyOwner, boolean> = {
     Gemini: settings.geminiKeySet,
     Groq: settings.groqKeySet,
     OpenRouter: settings.openrouterKeySet,
     OpenAI: settings.openaiKeySet,
   };
-  const missing = requiredKeys(settings).filter((name) => !saved[name]);
+  return requiredKeys(settings).filter((name) => !saved[name]);
+}
+
+/** What to do about keys, for Home: `Add your Gemini key`. */
+export function addKeysLabel(names: KeyOwner[]): string {
+  return `Add your ${names.join(' and ')} ${names.length > 1 ? 'keys' : 'key'}`;
+}
+
+/** One line that names the saved keys the active mode is missing, or null when none is. */
+export function missingKeyLine(settings: KeySettings | null): string | null {
+  if (!settings) return null;
+  const missing = missingKeys(settings);
   if (missing.length === 0) return null;
   return `${MODE_NAME[settings.mode]} needs your ${missing.join(' and ')} key.`;
 }
