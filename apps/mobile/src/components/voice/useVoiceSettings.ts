@@ -164,13 +164,13 @@ export function useVoiceSettings() {
     }
   }, []);
 
-  // The keyboard picker is a dialog over the app: no visibility change follows a choice.
+  // The keyboard picker, the shade and the keyboard lie over the app: no visibility change follows a choice there.
   useEffect(() => {
     if (!onboarding.supported) return;
     let handle: PluginListenerHandle | undefined;
     let active = true;
     void onboarding
-      .onStatusChanged(() => void refreshOnboarding())
+      .onStatusChanged(() => void refresh())
       .then((h) => {
         if (active) handle = h;
         else void h.remove();
@@ -180,7 +180,7 @@ export function useVoiceSettings() {
       active = false;
       void handle?.remove();
     };
-  }, [refreshOnboarding]);
+  }, [refresh]);
 
   useEffect(() => {
     void refresh();

@@ -11,7 +11,7 @@ Settings opens as a list of eight topics, each with one line that states its cur
 - `key-test`: `Save changes` with a new key asks the provider about it first. A refused key is not saved and shows `This key does not work. Copy the whole key and paste it again.` under its field. A key that the provider did not confirm is saved, and the notice says so. The keyboard's own Done key in a key field does the same as `Save changes`.
 - `home-next-step`: the status line on Home names the first open step of the setup list under it: microphone, keyboard on, keyboard picked, key.
 - `home-missing-key`: Home names the key that the active mode needs, with an `Add` button that opens API keys, and does not say `Ready to dictate` until it is saved.
-- `settings-kept`: a change made by the keyboard, the floating microphone or the tile stays when the app saves another setting at the same moment.
+- `settings-kept`: a change made by the keyboard, the floating microphone or the tile stays when the app saves another setting at the same moment, and shows on the open page at once.
 - `page-recovery`: when the page's own process ends, the app opens the page again and the keyboard lives on.
 - `providers-independent` keeps the two choices independent.
 - `providers-persist` restores the saved choice and model when Settings reopens.

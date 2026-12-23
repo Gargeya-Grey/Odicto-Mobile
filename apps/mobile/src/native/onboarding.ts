@@ -38,7 +38,11 @@ export const onboarding = {
   openOverlaySettings: () => plugin.openOverlaySettings(),
   setClipboardSaving: (enabled: boolean) =>
     plugin.setClipboardSaving({ enabled }),
-  /** Fires when the default or enabled keyboards change, e.g. after the system picker. */
+  /**
+   * Fires when something changed outside the page while it stays on screen: the
+   * default or enabled keyboards (the system picker), the floating microphone (the
+   * tile in the shade), the mode or the clipboard switch (the keyboard).
+   */
   onStatusChanged: (listener: () => void) =>
     plugin.addListener('statusChanged', listener),
 };

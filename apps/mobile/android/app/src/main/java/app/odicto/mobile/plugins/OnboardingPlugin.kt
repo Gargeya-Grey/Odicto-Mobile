@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import app.odicto.mobile.BuildCapability
 import app.odicto.mobile.R
 import app.odicto.mobile.storage.ClipboardRepository
+import app.odicto.mobile.storage.VoicePreferences
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -58,6 +59,13 @@ class OnboardingPlugin : Plugin() {
         super.load()
         for (key in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS)) {
             runCatching { context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(key), false, keyboardWatcher) }
+        }
+        // So do the tile in the shade and the mode buttons on the keyboard: both work while the page is on the screen.
+        VoicePreferences.initialize(context)
+        scope.launch {
+            VoicePreferences.ready.first { it }
+            VoicePreferences.state.map { Triple(it.enabled, it.paused, it.mode) }.distinctUntilChanged().drop(1)
+                .collect { notifyListeners("statusChanged", JSObject()) }
         }
         // The keyboard panel has its own switch for the same setting; the page re-reads when either one changes.
         scope.launch {
