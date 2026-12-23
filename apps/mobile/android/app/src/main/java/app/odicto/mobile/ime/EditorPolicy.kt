@@ -46,6 +46,12 @@ object EditorPolicy {
      */
     fun ownEditor(info: EditorInfo?): Boolean = info?.packageName == BuildConfig.APPLICATION_ID
 
+    /**
+     * A terminal or a remote screen. It holds no text that could be changed and listens to keys only, so Backspace
+     * and Enter go out as keys.
+     */
+    fun keysOnly(info: EditorInfo?): Boolean = info?.inputType == InputType.TYPE_NULL
+
     /** Typing assistance reads the editor, so it stays out of fields that cannot answer reads. */
     fun typingAssistPermits(info: EditorInfo?): Boolean =
         info != null && manualPermits(info) && !ownEditor(info) &&

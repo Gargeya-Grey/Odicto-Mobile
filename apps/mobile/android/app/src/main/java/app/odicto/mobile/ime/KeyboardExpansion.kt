@@ -82,7 +82,8 @@ internal class KeyboardExpansion(
         val numpad = EditorKeyboard.usesNumpad(info)
         toggle.isEnabled = !numpad
         toggle.alpha = if (numpad) 0.4f else 1f
-        if (numpad) { expanded = true; render(false) }
+        // An app that formats a number starts its field again after every key. That must not end a held Backspace.
+        if (numpad && !expanded) { expanded = true; render(false) }
     }
     fun recoveryVisible(value: Boolean, height: Int = area.height) {
         if (recovery == value && recoveryHeight == height) return

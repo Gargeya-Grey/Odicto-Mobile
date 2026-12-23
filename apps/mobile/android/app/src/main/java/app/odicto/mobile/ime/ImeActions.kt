@@ -7,7 +7,8 @@ import android.view.inputmethod.EditorInfo
  * What the bottom-right key should do for this field.
  *
  * A search box, a Go button, or Send is an editor action. Enter inserts a newline when the field
- * is multiline, when it asks for no action, or when it sets [EditorInfo.IME_FLAG_NO_ENTER_ACTION].
+ * is multiline, when it asks for no action, when it listens to keys only (a terminal), or when it sets
+ * [EditorInfo.IME_FLAG_NO_ENTER_ACTION].
  */
 internal object ImeActions {
     enum class Kind(val label: String?, val code: Int) {
@@ -36,7 +37,7 @@ internal object ImeActions {
             EditorInfo.IME_ACTION_DONE -> Kind.DONE
             EditorInfo.IME_ACTION_PREVIOUS -> Kind.PREVIOUS
             EditorInfo.IME_ACTION_NONE -> Kind.NEWLINE
-            else -> if (multiline) Kind.NEWLINE else Kind.DONE
+            else -> if (multiline || inputType == InputType.TYPE_NULL) Kind.NEWLINE else Kind.DONE
         }
     }
 

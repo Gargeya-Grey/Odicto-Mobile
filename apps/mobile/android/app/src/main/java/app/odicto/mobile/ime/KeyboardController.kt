@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextUtils
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -54,7 +56,8 @@ class KeyboardController(
     private val clipboard = ClipboardPanel(context)
     private var editGeneration = 0L
     private var heldLetter: HeldLetter? = null
-    private data class HeldLetter(val spec: OdictoKeyboardView.KeySpec, val connection: InputConnection, val end: Int, val text: String, val generation: Long)
+    /** [connection] changes when the app starts the same field again while the letter is held. */
+    private class HeldLetter(val spec: OdictoKeyboardView.KeySpec, var connection: InputConnection, val end: Int, val text: String, val generation: Long)
 
     private var editorInfo: EditorInfo? = null
     private var selectionStart = -1
@@ -205,38 +208,98 @@ class KeyboardController(
         }
     }
 
-    fun onStartInput(info: EditorInfo?) {
+    /**
+     * A field starts. With [restarting] it can be the field that was already there: an app that writes its own text
+     * into it, such as one that formats a number, starts it again after every key. What the user holds and looks at
+     * then stays: a pressed key, capitals, the symbols, an open panel.
+     */
+    fun onStartInput(info: EditorInfo?, restarting: Boolean = false) {
+        val start = info?.initialSelStart ?: -1
+        val end = info?.initialSelEnd ?: -1
+        val again = restarting && info != null && info.inputType == editorInfo?.inputType &&
+            EditorPolicy.permits(info) == EditorPolicy.permits(editorInfo)
+        if (again && goesOn(start, end)) {
+            describe(info)
+            refreshSpelling()
+            return
+        }
+        // Emptied by the app: a message was sent. The next one starts with the letters, still in capitals, and with
+        // the emoji still open.
+        val emptied = again && start == 0 && end == 0
         lastGlide = null
         clearSpelling()
         refreshAppearance()
-        keyViews.forEach { it.cancelTouch() }
+        cancelTouch()
         resetCursorWindow()
         invalidateHeldLetter()
-        deleteBurst = false
+        selectionStart = start
+        selectionEnd = end
+        editorSession.reset(connectionProvider(), start, end)
+        editorTail.clear()
+        sentenceCap = if (EditorPolicy.typingAssistPermits(info)) null else false
+        describe(info)
+        if (!emptied) keyboard.setShifted(false)
+        show(EditorKeyboard.page(info))
+        if (!emptied) closePanels()
+        hideNotice()
+        syncMicButton()
+        refreshSpelling()
+        refreshPaste()
+    }
+
+    /** What the field allows, and what its Enter key does. */
+    private fun describe(info: EditorInfo?) {
         editorInfo = info
-        selectionStart = info?.initialSelStart ?: -1
-        selectionEnd = info?.initialSelEnd ?: -1
-        editorSession.reset(connectionProvider(), selectionStart, selectionEnd)
         // A protected field keeps the whole function row, dimmed where a capability is refused. A
         // hidden or disabled button that does nothing when tapped was reported as a broken feature;
         // a dimmed one explains itself in the banner instead.
         capability(functionRow.findViewById(R.id.function_mic), EditorPolicy.permits(info))
         capability(functionRow.findViewById(R.id.function_emoji), EditorPolicy.emojiPermits(info))
         capability(functionRow.findViewById(R.id.function_clipboard), EditorPolicy.clipboardPermits(info))
-        keyboard.setShifted(false)
-        editorTail.clear()
         capsField = EditorPolicy.autoCapPermits(info)
-        sentenceCap = if (EditorPolicy.typingAssistPermits(info)) null else false
         enterKind = ImeActions.resolve(info)
         val enterLabel = ImeActions.displayLabel(info, enterKind)
         enterNewLine = ImeActions.offersNewLine(info, enterKind)
         keyViews.forEach { it.setEnterAction(enterKind, enterLabel, enterNewLine) }
-        show(EditorKeyboard.page(info))
-        closePanels()
-        hideNotice()
-        syncMicButton()
-        refreshSpelling()
-        refreshPaste()
+    }
+
+    /**
+     * Takes a field that started again as the same field, on its new connection. Only the cursor can tell: a web page
+     * and a Compose screen move from one field to the next in exactly the same way. It must be where the last key
+     * left it, or a character or two away: a formatter adds or takes a separator, and Android drops a letter that
+     * was still on its way to the connection before. False for any other place: that field starts afresh.
+     */
+    private fun goesOn(start: Int, end: Int): Boolean {
+        val connection = connectionProvider() ?: return false
+        // After a delete in a field that cannot be read, the cursor is unknown until the field reports it.
+        val blind = selectionStart < 0
+        val expected = if (blind) editorSession.observed.start - editorSession.deleteCount else selectionStart
+        when {
+            start >= 0 && start == expected && end == (if (blind) start else selectionEnd) -> {
+                editorSession.landed(start, end)
+                selectionStart = start
+                selectionEnd = end
+            }
+            start > 0 && start == end && expected >= 0 && abs(start - expected) <= FORMAT_REACH -> {
+                editorSession.moved(start, end)
+                selectionStart = start
+                selectionEnd = end
+                editorTail.clear()
+                sentenceCap = if (EditorPolicy.typingAssistPermits(editorInfo)) null else false
+                capsProbedAt = -1L
+                clearSpelling(updateView = false)
+                // A symbol or a mark still being chosen would now replace something the app wrote.
+                heldLetter = null
+                lastGlide = null
+                keyViews.forEach { it.abandonPunctuation() }
+            }
+            else -> return false
+        }
+        editorSession.rebind(connection)
+        heldLetter?.connection = connection
+        lastGlide = lastGlide?.copy(connection = connection)
+        if (deleteBurst) deleteConnection = connection
+        return true
     }
 
     fun onFinishInput() {
@@ -473,6 +536,8 @@ class KeyboardController(
                 if (!newLine && enterKind != ImeActions.Kind.NEWLINE && connection.performEditorAction(enterKind.code)) {
                     editorTail.clear()
                     sentenceCap = if (assist) null else false
+                } else if (EditorPolicy.keysOnly(editorInfo)) {
+                    sendKey(connection, KeyEvent.KEYCODE_ENTER)
                 } else {
                     write(connection, "\n", epoch = epoch)
                     sentenceCap = assist
@@ -480,34 +545,25 @@ class KeyboardController(
                 lastWasSpace = false
             }
             OdictoKeyboardView.Key.BACKSPACE -> {
+                if (EditorPolicy.keysOnly(editorInfo)) {
+                    if (spec.repeatOrdinal == 0) startDeleteBurst(connection)
+                    sendKey(connection, KeyEvent.KEYCODE_DEL)
+                    return
+                }
                 if (spec.repeatOrdinal == 0 && glided != null && glided.connection === connection &&
                     deleteGlided(connection, glided)) {
                     // The whole glided word went at once. A continuing hold deletes on from here.
-                    if (connectionProvider() === connection && selectionStart >= 0) {
-                        finishDeleteBurst()
-                        deleteConnection = connection
-                        deleteBurst = true
-                        deleteRepeat.start(editorSession.epoch)
-                    }
+                    if (connectionProvider() === connection && selectionStart >= 0) startDeleteBurst(connection)
                     refreshSpelling()
                     return
                 }
                 if (spec.repeatOrdinal == 0 && undoSpelling()) {
                     // Undo consumes only the initial press. A continuing hold still owns repeat.
-                    if (keepOriginal != null && connectionProvider() === connection && spellingAllowed()) {
-                        deleteConnection = connection
-                        deleteBurst = true
-                        deleteRepeat.start(editorSession.epoch)
-                    }
+                    if (keepOriginal != null && connectionProvider() === connection && spellingAllowed()) startDeleteBurst(connection)
                     return
                 }
                 clearSpelling(updateView = false)
-                if (spec.repeatOrdinal == 0) {
-                    finishDeleteBurst()
-                    deleteConnection = connection
-                    deleteBurst = true
-                    deleteRepeat.start(editorSession.epoch)
-                }
+                if (spec.repeatOrdinal == 0) startDeleteBurst(connection)
                 sentenceCap = if (assist) null else false
                 deleteBackwards(connection, spec.repeatOrdinal)
                 lastWasSpace = false
@@ -925,7 +981,8 @@ class KeyboardController(
         return value
     }
 
-    private fun refreshEditor(connection: InputConnection): Boolean {
+    /** Reads where the cursor is and what is before it. [newPress] is false while a held key asks for its next step. */
+    private fun refreshEditor(connection: InputConnection, newPress: Boolean = false): Boolean {
         if (!EditorPolicy.typingAssistPermits(editorInfo)) return false
         val epoch = editorSession.epoch
         var start = -1
@@ -959,7 +1016,19 @@ class KeyboardController(
         }
         val result = editorSession.observe(EditorSessionState.Snapshot(start, end, value, start >= 0 && start == value.length))
         when (result) {
-            EditorSessionState.Evidence.INCOMPATIBLE -> { onExternalEdit(start, end); return false }
+            EditorSessionState.Evidence.INCOMPATIBLE -> {
+                if (!newPress) { onExternalEdit(start, end); return false }
+                // The user put the cursor here before this press, so the press counts here. With letters still on
+                // their way, the text that was read is not the text the press will meet.
+                val settled = !editorSession.pending
+                invalidateHeldLetter()
+                editorSession.moved(start, end)
+                selectionStart = start
+                selectionEnd = end
+                if (!settled) { editorTail.clear(); return false }
+                editorTail.seed(value, start)
+                editorSession.seed(value, editorTail.complete)
+            }
             EditorSessionState.Evidence.WAITING -> return false
             EditorSessionState.Evidence.CURRENT -> {
                 val cursor = if (start >= 0) start else selectionStart
@@ -986,6 +1055,7 @@ class KeyboardController(
             deleteRepeat.ready(-1)
             return true
         }
+        if (EditorPolicy.keysOnly(editorInfo)) return true
         val now = SystemClock.uptimeMillis()
         val assist = EditorPolicy.typingAssistPermits(editorInfo)
         val word = assist && BackspacePace.removesWord(deleteRepeat.nextOrdinal)
@@ -1032,7 +1102,7 @@ class KeyboardController(
             }
             if (assist) {
                 val epoch = editorSession.epoch
-                val ready = if (editorSession.pending || editorSession.ambiguous) refreshEditor(connection)
+                val ready = if (editorSession.pending || editorSession.ambiguous) refreshEditor(connection, newPress = true)
                     else readBefore(connection, TAIL) != null
                 if (connectionProvider() !== connection || editorSession.epoch != epoch) {
                     cancelTouch()
@@ -1064,6 +1134,21 @@ class KeyboardController(
         selectionStart = cursor ?: -1; selectionEnd = cursor ?: -1
         editorSession.submitted(EditorSessionState.Snapshot(selectionStart, selectionEnd, editorTail.knownSuffix(), editorTail.complete), count.coerceAtLeast(1), assist && BackspacePace.removesWord(ordinal), SystemClock.uptimeMillis())
         if (ordinal > 0) deleteRepeat.dispatched()
+    }
+
+    private fun startDeleteBurst(connection: InputConnection) {
+        deleteConnection = connection
+        deleteBurst = true
+        deleteRepeat.start(editorSession.epoch)
+    }
+
+    /** One press of a key the way a hardware keyboard sends it, for a field that takes no text edits. */
+    private fun sendKey(connection: InputConnection, code: Int) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) runCatching {
+            connection.sendKeyEvent(KeyEvent(now, now, action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE))
+        }
     }
 
     private fun finishDeleteBurst() {
@@ -1351,11 +1436,10 @@ class KeyboardController(
     private fun deferredLetter(): ((OdictoKeyboardView.KeySpec) -> Unit)? {
         if (EditorPolicy.typingAssistPermits(editorInfo) && !editorSession.ambiguous &&
             selectionStart >= 0 && selectionEnd >= 0) return null
-        val connection = connectionProvider()
         val epoch = editorSession.epoch
         val generation = editGeneration
         return { spec ->
-            if (editGeneration == generation && editorSession.epoch == epoch && connectionProvider() === connection) {
+            if (editGeneration == generation && editorSession.epoch == epoch && connectionProvider() === editorSession.connection) {
                 onKey(spec)
             }
         }
@@ -1371,11 +1455,10 @@ class KeyboardController(
      */
     private fun holdChoice(spec: OdictoKeyboardView.KeySpec): ((String) -> Boolean)? {
         val letter = heldLetter?.takeIf { it.spec === spec } ?: return null
-        val connection = letter.connection
         val epoch = editorSession.epoch
         val end = letter.end
         fun current() = heldLetter === letter && editorSession.epoch == epoch &&
-            connectionProvider() === connection && editorSession.connection === connection &&
+            connectionProvider() === letter.connection && editorSession.connection === letter.connection &&
             gestureAllowed() && EditorPolicy.typingAssistPermits(service.currentInputEditorInfo ?: editorInfo)
         fun counted() = editGeneration == letter.generation && !editorSession.ambiguous && selectionStart == end && selectionEnd == end
         if (!current()) return null
@@ -1387,6 +1470,7 @@ class KeyboardController(
                 return@accept false
             }
 
+            val connection = letter.connection
             var batched = false
             var selected = false
             val accepted = try {
@@ -1811,6 +1895,8 @@ class KeyboardController(
         const val SURROUNDING = 2048
         const val MAX_DOCUMENT = 100_000
         const val TAIL = 96
+        /** How far a formatter moves the cursor when it adds or removes its own marks, as in +1 (555). */
+        const val FORMAT_REACH = 3
         const val CAPS_CONTEXT = 16
         const val CAPS_PROBE_MS = 120L
         const val NOTICE_MS = 2500L

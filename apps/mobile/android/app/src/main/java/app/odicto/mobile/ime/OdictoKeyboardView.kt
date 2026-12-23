@@ -1154,7 +1154,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         onKey.onKey(KeySpec(Key.CHARACTER, chosen, chosen, 1f))
     }
 
-    private fun abandonPunctuation() {
+    internal fun abandonPunctuation() {
         punctual = null
         clearPunctualShow()
     }
@@ -1344,38 +1344,29 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
             splitGap = gap + remainder % 2
             rebuild(activePage)
         }
-        if (quick) {
-            val row = getChildAt(0)
-            if (row != null && row.layoutParams.height != quickRowPx()) {
-                cancelTouch()
-                row.layoutParams = row.layoutParams.apply { height = quickRowPx() }
-            }
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            if (geometryHeight != measuredHeight) {
-                cancelTouch()
-                geometryHeight = measuredHeight
-            }
-            return
-        }
-        val naturalHeight = if (activePage.isNumpad) rowHeightPx * NUMPAD_ROW_SCALE * childCount
-            else rowHeightPx * (childCount - 1 + SPACE_ROW_SCALE)
-        val heightLimit = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) naturalHeight
-            else (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0).toFloat()
-        val scale = min(1f, heightLimit / naturalHeight.coerceAtLeast(1f))
-        for (index in 0 until childCount) {
+        val limit = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+            else (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+        rowHeights(limit).forEachIndexed { index, rowHeight ->
             val row = getChildAt(index)
-            val factor = if (activePage.isNumpad) NUMPAD_ROW_SCALE else if (index == childCount - 1) SPACE_ROW_SCALE else 1f
-            val rowHeight = (rowHeightPx * factor * scale).toInt()
-            if (row.layoutParams.height != rowHeight) {
-                cancelTouch()
-                row.layoutParams = row.layoutParams.apply { height = rowHeight }
-            }
+            if (row.layoutParams.height != rowHeight) row.layoutParams = row.layoutParams.apply { height = rowHeight }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (geometryHeight != measuredHeight) {
-            cancelTouch()
-            geometryHeight = measuredHeight
-        }
+    }
+
+    /**
+     * The height of every row within [limit] pixels. A window measures its keyboard several times for one layout,
+     * each time with what the pass before gave, so the same rows must come out again: they add up in whole pixels,
+     * and the spacebar takes what is left over when they do not fit.
+     */
+    private fun rowHeights(limit: Int): List<Int> {
+        if (quick) return List(childCount) { quickRowPx() }
+        val above = childCount - 1
+        val numpad = activePage.isNumpad
+        val row = if (numpad) (rowHeightPx * NUMPAD_ROW_SCALE).toInt() else rowHeightPx
+        val last = if (numpad) row else (rowHeightPx * SPACE_ROW_SCALE).toInt()
+        if (row * above + last <= limit) return List(childCount) { if (it == above) last else row }
+        val tight = (limit / (above + if (numpad) 1f else SPACE_ROW_SCALE)).toInt()
+        return List(childCount) { if (it == above && !numpad) limit - tight * above else tight }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -1397,6 +1388,11 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
      * row, so the row's own offset is added to put every rectangle in the grid's coordinate space.
      */
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        // Only the size that is really laid out counts: a measuring pass on the way to it moves no key.
+        if (geometryHeight != bottom - top) {
+            cancelTouch()
+            geometryHeight = bottom - top
+        }
         super.onLayout(changed, left, top, right, bottom)
         // Fewer keys on the bottom row means less margin, so the same weight draws wider than
         // backspace. Pin enter to backspace's width and give the difference to the spacebar.

@@ -27,12 +27,29 @@ internal class EditorSessionState {
 
     fun reset(connection: Any?, start: Int, end: Int) {
         epoch++
+        rebind(connection)
+        moved(start, end)
+        metadataUnsupported = false
+    }
+
+    /** The same field on a new connection. The epoch stays, so a key that is held goes on. */
+    fun rebind(connection: Any?) {
         this.connection = connection
+        composingStart = -1; composingEnd = -1
+    }
+
+    /** The field says its cursor is at ([start], [end]) with everything in it that was sent. */
+    fun landed(start: Int, end: Int) {
+        edits.clear()
         observed = Snapshot(start, end, null)
         predicted = observed
-        edits.clear(); recent.clear(); typingRuns.clear()
-        composingStart = -1; composingEnd = -1
-        metadataUnsupported = false; ambiguous = false
+        ambiguous = false
+    }
+
+    /** The cursor is at ([start], [end]) and no earlier place says anything about it. */
+    fun moved(start: Int, end: Int) {
+        recent.clear(); typingRuns.clear()
+        landed(start, end)
     }
 
     fun seed(suffix: String, complete: Boolean) {

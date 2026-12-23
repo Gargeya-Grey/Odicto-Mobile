@@ -2,12 +2,17 @@ package app.odicto.mobile.ime
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.Selection
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import app.odicto.mobile.R
 import app.odicto.mobile.dictation.DeliveryOutcome
 import app.odicto.mobile.dictation.DictationCoordinator
 import app.odicto.mobile.dictation.VoiceSession
@@ -24,12 +29,13 @@ import java.time.Duration
  * The real keyboard service connected to a text field that behaves the way Android's own does. A write changes the
  * text at once, a read answers from the text as it is now, and the report about a moved cursor reaches the keyboard
  * later, in order. Only the microphone and the provider are missing: [deliver] stands in for the provider's answer.
+ * [openKeyboard] adds the typing area, for tests that press its keys.
  */
 internal class HostedEditor(
     initial: String,
     cursor: Int = initial.length,
     selectionEnd: Int = cursor,
-    type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+    private var type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
 ) : AutoCloseable {
     private val owner = Robolectric.buildService(OdictoImeService::class.java).create()
     private val main = Handler(Looper.getMainLooper())
@@ -40,14 +46,100 @@ internal class HostedEditor(
     val service: OdictoImeService = owner.get()
     val text get() = content.toString()
     val selection get() = Selection.getSelectionStart(content) to Selection.getSelectionEnd(content)
-    val connection = Connection()
+    var connection = Connection()
+        private set
+    /**
+     * An app that writes its own text into the field after every change, as one that formats a number does. Android
+     * then starts the same field again, see [replaceText].
+     */
+    var rewrites: ((String) -> String)? = null
+    private var rewritten = initial
+    private lateinit var root: View
+    private var pressedAt = 0L
+    private var finger = 0f to 0f
 
     init {
         VoiceSession.update { VoiceUi() }
-        val info = EditorInfo().apply { inputType = type; packageName = "host.app"; initialSelStart = cursor; initialSelEnd = selectionEnd }
-        service.onCreateInputMethodInterface().startInput(connection, info)
+        service.onCreateInputMethodInterface().startInput(connection, info())
         settle()
     }
+
+    private fun info() = EditorInfo().apply {
+        inputType = type; packageName = "host.app"
+        initialSelStart = selection.first; initialSelEnd = selection.second
+    }
+
+    /**
+     * The app puts [value] in the field itself, with the cursor at [cursor]. Android starts the field again on a new
+     * connection, and that start is the only report of the new cursor. A web page or a Compose screen moves between
+     * two of its fields in the same way.
+     */
+    fun replaceText(value: String, cursor: Int = value.length, type: Int = this.type) {
+        content.replace(0, content.length, value)
+        Selection.setSelection(content, cursor)
+        reported = selection
+        rewritten = value
+        this.type = type
+        connection = Connection().also { it.appliesAfterMs = connection.appliesAfterMs }
+        service.onCreateInputMethodInterface().restartInput(connection, info())
+        if (::root.isInitialized) { service.onStartInputView(service.currentInputEditorInfo, true); layOut() }
+    }
+
+    /** Shows the keyboard with its typing area open, on a screen as wide as a phone's. */
+    fun openKeyboard() {
+        root = service.onCreateInputView()
+        service.onStartInputView(service.currentInputEditorInfo, false)
+        if (keys.showsLetters()) root.findViewById<View>(R.id.ime_keyboard_toggle).performClick()
+        layOut()
+        settle()
+    }
+
+    private val keys: OdictoKeyboardView get() = root.findViewById(R.id.ime_keyboard)
+    fun <V : View> view(id: Int): V = root.findViewById(id)
+
+    private fun layOut() {
+        val density = service.resources.displayMetrics.density
+        root.measure(View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((800 * density).toInt(), View.MeasureSpec.AT_MOST))
+        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+    }
+
+    /** The key with this name on the page that shows now, or null. */
+    fun key(name: String): View? = (0 until keys.childCount).map { keys.getChildAt(it) as ViewGroup }
+        .flatMap { row -> (0 until row.childCount).map(row::getChildAt) }.firstOrNull { it.contentDescription == name }
+
+    private fun centre(name: String): Pair<Float, Float> {
+        if (root.isLayoutRequested) layOut()
+        val key = checkNotNull(key(name)) { "no key \"$name\" on this page" }
+        val row = key.parent as View
+        return (row.left + key.left + key.width / 2f) to (row.top + key.top + key.height / 2f)
+    }
+
+    private fun touch(action: Int) {
+        val event = MotionEvent.obtain(pressedAt, SystemClock.uptimeMillis(), action, finger.first, finger.second, 0)
+        try { keys.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+
+    /** A finger goes down on a key and stays there until [lift]. */
+    fun press(name: String) { finger = centre(name); pressedAt = SystemClock.uptimeMillis(); touch(MotionEvent.ACTION_DOWN) }
+
+    /** The finger moves to another key in small steps, as a swipe does. */
+    fun slideTo(name: String) {
+        val from = finger
+        val to = centre(name)
+        for (step in 1..8) {
+            pause(4)
+            finger = (from.first + (to.first - from.first) * step / 8f) to (from.second + (to.second - from.second) * step / 8f)
+            touch(MotionEvent.ACTION_MOVE)
+        }
+    }
+
+    fun lift() = touch(MotionEvent.ACTION_UP)
+
+    /** One quick tap on each key, with all that follows from it. */
+    fun tap(vararg names: String) = names.forEach { press(it); lift(); pause(60) }
+
+    fun pause(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     /** Lets everything that is due on the main thread happen, the field's late reports included. */
     fun settle() = shadowOf(Looper.getMainLooper()).idle()
@@ -78,6 +170,7 @@ internal class HostedEditor(
     }
 
     private fun report() { main.post {
+        rewrites?.let { rewrite -> if (text != rewritten) replaceText(rewrite(text)) }
         val now = selection
         if (now == reported) return@post
         val before = reported
@@ -103,10 +196,21 @@ internal class HostedEditor(
         var appliesAfterMs = 0L
         /** Every text that Live put into its composing range, in order. */
         val composed = mutableListOf<String>()
-        private fun edit(change: () -> Boolean): Boolean {
-            if (appliesAfterMs == 0L) return change().also { report() }
-            main.postDelayed({ change(); report() }, appliesAfterMs)
+        /** Every key that was sent as a key, by its code. */
+        val pressedKeys = mutableListOf<Int>()
+        override fun sendKeyEvent(event: KeyEvent): Boolean {
+            if (event.action == KeyEvent.ACTION_DOWN) pressedKeys += event.keyCode
             return true
+        }
+        private fun edit(change: () -> Boolean): Boolean {
+            if (appliesAfterMs > 0L) main.postDelayed({ apply(change) }, appliesAfterMs) else apply(change)
+            return true
+        }
+        /** Android drops what still arrives on a connection the field has left. */
+        private fun apply(change: () -> Boolean) {
+            if (this@HostedEditor.connection !== this) return
+            change()
+            report()
         }
         override fun getEditable(): Editable = content
         override fun commitText(text: CharSequence?, newCursorPosition: Int) = drops || edit { super@Connection.commitText(text, newCursorPosition) }

@@ -326,6 +326,53 @@ class KeyboardPrecisionViewTest {
         assertTrue(view.getChildAt(view.childCount - 1).bottom <= view.height)
     }
 
+    /**
+     * One layout as a window does it: the first pass offers all the room there is, the next ones the height that
+     * came out of it, and the last one fixes it. Returns the height of every row after each pass.
+     */
+    private fun layoutInWindow(view: OdictoKeyboardView, room: Int, fixed: Int? = null): List<List<Int>> {
+        val width = View.MeasureSpec.makeMeasureSpec((400 * context.resources.displayMetrics.density).toInt(), View.MeasureSpec.EXACTLY)
+        val passes = mutableListOf<List<Int>>()
+        fun pass(size: Int, mode: Int) {
+            view.measure(width, View.MeasureSpec.makeMeasureSpec(size, mode))
+            passes += (0 until view.childCount).map { view.getChildAt(it).measuredHeight }
+        }
+        pass(room, View.MeasureSpec.AT_MOST)
+        pass(view.measuredHeight, View.MeasureSpec.AT_MOST)
+        pass(fixed ?: view.measuredHeight, View.MeasureSpec.EXACTLY)
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        return passes
+    }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "420dpi")
+    fun everyPassOfOneLayoutGivesTheSameRowsAndTheyFillTheGrid() = kotlinx.coroutines.runBlocking {
+        for (size in listOf("small", "medium", "large")) {
+            app.odicto.mobile.storage.VoicePreferences.save(context, app.odicto.mobile.storage.VoiceSettings(keys = app.odicto.mobile.storage.KeySettings(keySize = size)))
+            for (page in OdictoKeyboardView.Page.entries) for (room in listOf(2000, 500, 471)) {
+                val view = OdictoKeyboardView(context).apply { showPage(page) }
+                val passes = layoutInWindow(view, room)
+                assertEquals("$size $page in $room", 1, passes.distinct().size)
+                assertEquals("$size $page in $room", view.measuredHeight, passes.last().sum())
+                assertTrue("$size $page in $room", view.measuredHeight <= room)
+            }
+        }
+    }
+
+    /** The window lays the keyboard out again for many reasons: a suggestion, a status line, a field that starts again. */
+    @Test fun aNewLayoutOfTheSameSizeKeepsTheKeyThatIsHeld() {
+        for (fixed in listOf(null, 180)) {
+            val view = OdictoKeyboardView(context)
+            layoutInWindow(view, 800, fixed)
+            val pressed = mutableListOf<String>()
+            view.setOnKeyListener { pressed += it.output }
+            val space = point(key(view, "Space"))
+            touch(view, MotionEvent.ACTION_DOWN, space.first, space.second)
+            layoutInWindow(view, 800, fixed)
+            touch(view, MotionEvent.ACTION_UP, space.first, space.second)
+            assertEquals("height $fixed", listOf(" "), pressed)
+        }
+    }
+
     @Test fun resizingCancelsPendingSpaceAndRebuildsBottomWidths() {
         val view = OdictoKeyboardView(context)
         layout(view, 700)

@@ -387,14 +387,13 @@ class OdictoImeService : InputMethodService() {
         clipboardCapture?.onEditorChanged(attribute)
         pauseStatusView()
         cancelFieldPolish()
-        controller?.stopRepeating()
         liveInsertion?.stop(); liveInsertion = null; liveEditor = null; liveConnection = null
         selectionStart = attribute?.initialSelStart ?: -1; selectionEnd = attribute?.initialSelEnd ?: -1
         if (EditorPolicy.permits(attribute) && currentInputConnection != null) { session = DictationCoordinator.editorReady() }
         else { session = null; DictationCoordinator.editorClosed(true); if (VoiceSession.state.value.active) VoiceSession.cancel(this) }
         control?.visibility = View.VISIBLE
         control?.render(VoiceSession.state.value)
-        controller?.onStartInput(attribute)
+        controller?.onStartInput(attribute, restarting)
         expansion?.setEditor(attribute)
         updatePolishButton(attribute)
         renderUndoButton()
@@ -887,9 +886,10 @@ class OdictoImeService : InputMethodService() {
         // onStartInput owns new-editor collapse; a host can refresh this view while typing.
         statusViewActive = true
         renderTopStatus()
-        controller?.onStartInput(info)
+        controller?.onStartInput(info, restarting)
         expansion?.setEditor(info)
-        controller?.onExternalEdit(selectionStart, selectionEnd)
+        // The keyboard can come back to a field whose cursor has moved since the field started.
+        if (!restarting) controller?.onExternalEdit(selectionStart, selectionEnd)
         renderRecovery()
     }
     override fun onFinishInputView(finishingInput: Boolean) {
