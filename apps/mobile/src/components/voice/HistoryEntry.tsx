@@ -9,18 +9,15 @@ import {
 import type { HistoryItem } from '../../native/voice';
 import { copyToClipboard } from '../../lib/clipboard';
 import { formatRelativeTime } from '../../lib/relativeTime';
-import { Check, Copy } from './icons';
+import { Check, Copy, Trash2 } from './icons';
 
 const COPIED_MS = 1200;
 
-const OUTCOME: Record<string, string> = {
-  inserted: 'Inserted',
+/** Only what did not reach the field gets a badge. */
+const BADGE: Record<string, string> = {
   incomplete: 'Incomplete',
+  rejected_stale: 'Not inserted',
 };
-const outcomeLabel = (outcome: string) => OUTCOME[outcome] ?? 'Saved';
-/** Badge colour: emerald for inserted, amber for incomplete, muted for anything saved to copy. */
-const outcomeTone = (outcome: string) =>
-  outcome === 'inserted' || outcome === 'incomplete' ? outcome : 'saved';
 
 /** A clock that ticks every 30 s while a history list is on screen. */
 export function useNow() {
@@ -60,12 +57,26 @@ export function useCopyFeedback(
   return { copiedId, copy };
 }
 
-/** One history entry: when and how it ended, the text, and a copy button. */
+/** A row in the shape of a two-line entry, while the first read runs. */
+export function SkeletonEntry() {
+  return (
+    <li className="voice-entry" aria-busy="true">
+      <span className="voice-skeleton voice-skeleton-meta" />
+      <span className="voice-skeleton-text">
+        <span className="voice-skeleton voice-skeleton-line" />
+        <span className="voice-skeleton voice-skeleton-line" />
+      </span>
+    </li>
+  );
+}
+
+/** One history entry: when it was, the text, and a copy button (or, while editing, delete). */
 export function HistoryEntry({
   item,
   now,
   copied,
   onCopy,
+  onDelete,
   lines,
   expandable,
 }: {
@@ -73,6 +84,8 @@ export function HistoryEntry({
   now: number;
   copied: boolean;
   onCopy: (item: HistoryItem) => void;
+  /** Given in edit mode: delete takes the place of copy. */
+  onDelete?: (item: HistoryItem) => void;
   /** Lines shown before the text is cut. */
   lines: number;
   /** Offer "Show more" when the text is cut. */
@@ -91,36 +104,55 @@ export function HistoryEntry({
     return () => window.removeEventListener('resize', measure);
   }, [item.text, expanded, lines]);
 
-  const outcome = outcomeLabel(item.outcome);
+  const time = formatRelativeTime(item.createdAt, now);
+  const badge = BADGE[item.outcome];
   return (
     <li className="voice-entry">
       <p className="voice-entry-meta">
         <time
-          className="voice-mono"
+          className="voice-num"
           dateTime={new Date(item.createdAt).toISOString()}
           title={new Date(item.createdAt).toLocaleString()}
         >
-          {formatRelativeTime(item.createdAt, now)}
+          {time}
         </time>
-        <span className="voice-sr"> · </span>
-        <span className="voice-badge" data-outcome={outcomeTone(item.outcome)}>
-          {outcome}
-        </span>
+        {badge && (
+          <>
+            <span className="voice-sr"> · </span>
+            <span className="voice-badge" data-outcome={item.outcome}>
+              {badge}
+            </span>
+          </>
+        )}
       </p>
-      <button
-        type="button"
-        className="voice-icon-btn voice-copy"
-        data-copied={copied ? 'true' : undefined}
-        aria-label={copied ? 'Copied' : 'Copy transcript'}
-        onClick={() => onCopy(item)}
-      >
-        <span className="voice-copy-icon" data-icon="copy">
-          <Copy size={20} />
-        </span>
-        <span className="voice-copy-icon" data-icon="check">
-          <Check size={20} />
-        </span>
-      </button>
+      {onDelete ? (
+        <button
+          // Its own element, so a press cannot carry over from the copy button.
+          key="delete"
+          type="button"
+          className="voice-icon-btn voice-copy"
+          aria-label={`Delete dictation, ${time}`}
+          onClick={() => onDelete(item)}
+        >
+          <Trash2 size={20} />
+        </button>
+      ) : (
+        <button
+          key="copy"
+          type="button"
+          className="voice-icon-btn voice-copy"
+          data-copied={copied ? 'true' : undefined}
+          aria-label={copied ? 'Copied' : 'Copy dictation'}
+          onClick={() => onCopy(item)}
+        >
+          <span className="voice-copy-icon" data-icon="copy">
+            <Copy size={20} />
+          </span>
+          <span className="voice-copy-icon" data-icon="check">
+            <Check size={20} />
+          </span>
+        </button>
+      )}
       <p
         ref={text}
         className="voice-entry-text"

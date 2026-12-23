@@ -105,6 +105,11 @@ export function useVoiceSettings() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
   const [openSettingsRequested, setOpenSettingsRequested] = useState(0);
+  // Which of the last reads failed: the launch screen must not wait for those.
+  const [readFailed, setReadFailed] = useState({
+    settings: false,
+    status: false,
+  });
 
   const [enqueue] = useState(createSerialQueue);
   const confirmed = useRef<VoiceSettings | null>(null);
@@ -144,6 +149,10 @@ export function useVoiceSettings() {
         statusResult.status === 'fulfilled' ? statusResult.value : null,
       );
     }
+    setReadFailed({
+      settings: settingsResult.status === 'rejected',
+      status: statusResult.status === 'rejected',
+    });
   }, [enqueue, notify]);
 
   const refreshOnboarding = useCallback(async () => {
@@ -309,5 +318,6 @@ export function useVoiceSettings() {
     removeKey,
     saveForm,
     openSettingsRequested,
+    readFailed,
   };
 }

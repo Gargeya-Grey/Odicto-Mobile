@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterHistory, HISTORY_LIMIT } from './historySearch';
+import { filterHistory } from './historySearch';
 
 const entries = [
   { id: '1', text: 'Meet at the Café at five' },
@@ -29,11 +29,5 @@ describe('filterHistory', () => {
     const copy = [...entries];
     filterHistory(entries, 'asha');
     expect(entries).toEqual(copy);
-  });
-});
-
-describe('HISTORY_LIMIT', () => {
-  it('matches the native history size', () => {
-    expect(HISTORY_LIMIT).toBe(30);
   });
 });

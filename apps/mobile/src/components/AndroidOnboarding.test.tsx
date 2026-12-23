@@ -36,3 +36,30 @@ describe('AndroidOnboarding', () => {
     expect(list()).toContain('Setup complete');
   });
 });
+
+describe('AndroidOnboarding words', () => {
+  it('names every step plainly', () => {
+    const html = renderToStaticMarkup(
+      <AndroidOnboarding
+        status={{
+          ...done,
+          microphone: false,
+          imeEnabled: false,
+          imeSelected: false,
+        }}
+      />,
+    );
+    for (const text of [
+      'Allow the microphone',
+      'Turn on the Odicto keyboard',
+      'Switch to the Odicto keyboard',
+      'Allow the floating microphone',
+      'Allow notifications while recording',
+      'Turn on',
+      'Switch',
+      'The floating microphone is optional. It types through the Odicto keyboard, so it works wherever the keyboard does.',
+      'Voice typing is off in password, phone, number and payment fields.',
+    ])
+      expect(html).toContain(text);
+  });
+});

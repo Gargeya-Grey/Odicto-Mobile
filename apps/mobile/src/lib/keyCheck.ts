@@ -30,7 +30,7 @@ export const KEY_SOURCE: Record<
   },
 };
 
-export type KeyTest = {
+type KeyTest = {
   /** Keys that their provider refused, with the line to show at the field. */
   rejected: KeyValues;
   /** What could not be tested, in words. Such a key is still saved. */

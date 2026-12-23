@@ -60,6 +60,7 @@ export type GeminiModel = { id: string; name: string };
 export type HistoryItem = {
   id: string;
   text: string;
+  /** `confirmed`, `accepted_unverified`, `rejected_stale` or `incomplete`. */
   outcome: string;
   createdAt: number;
 };
@@ -83,7 +84,10 @@ export type OdictoVoicePlugin = {
       openaiKey?: string;
     },
   ): Promise<void>;
+  /** Up to 200 rows, newest first. */
   history(): Promise<{ entries: HistoryItem[] }>;
+  deleteHistory(request: { id: string }): Promise<void>;
+  clearHistory(): Promise<void>;
   feedback(): Promise<void>;
   /** Optional: older native builds do not have the personal dictionary. */
   personalWords?(): Promise<PersonalWordsResult>;

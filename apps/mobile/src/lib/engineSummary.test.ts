@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  capabilityChips,
-  compactModelName,
-  engineLabel,
-  RAW_ENGINE,
-  summarizeEngine,
-} from './engineSummary';
+import { compactModelName, summarizeEngine } from './engineSummary';
 
 const base = {
   mode: 'raw' as const,
@@ -44,99 +38,61 @@ describe('compactModelName', () => {
   });
 });
 
-describe('engineLabel', () => {
-  it('names the Raw speech model of the chosen speech engine', () => {
-    expect(engineLabel(base)).toBe(RAW_ENGINE);
-    expect(RAW_ENGINE).toBe('gemini-transcribe-1');
-    expect(engineLabel({ ...base, speechProvider: 'gemini' })).toBe(RAW_ENGINE);
-    expect(engineLabel({ ...base, speechProvider: 'groq' })).toBe(
-      'Groq · whisper-large-v3',
-    );
-  });
-
-  it('names the AI provider and a compact model', () => {
-    expect(
-      engineLabel({
-        ...base,
-        mode: 'ai',
-        provider: 'openrouter',
-        model: 'google/gemma-4-26b-a4b-it:free',
-      }),
-    ).toBe('OpenRouter · gemma-4-26b');
-    expect(engineLabel({ ...base, mode: 'ai', provider: 'gemini' })).toBe(
-      'Gemini · gemini-3.8-flash',
-    );
-    expect(engineLabel({ ...base, mode: 'ai', provider: 'openrouter' })).toBe(
-      'OpenRouter · gemma-4-26b',
-    );
-  });
-
-  it('names the Live provider and model', () => {
-    expect(engineLabel({ ...base, mode: 'live' })).toBe(
-      'Gemini Live · gemini-transcribe-live-1',
-    );
-    expect(
-      engineLabel({
-        ...base,
-        mode: 'live',
-        liveModel: 'gemini-transcribe-live-1',
-      }),
-    ).toBe('Gemini Live · gemini-transcribe-live-1');
-    expect(
-      engineLabel({
-        ...base,
-        mode: 'live',
-        liveProvider: 'openai',
-        openaiLiveModel: 'gpt-realtime-whisper',
-      }),
-    ).toBe('OpenAI Live · gpt-realtime-whisper');
-    expect(engineLabel({ ...base, mode: 'live', liveProvider: 'openai' })).toBe(
-      'OpenAI Live · gpt-live-transcribe',
-    );
-  });
-
-  it('reads the retired Gemini Live id as the current model', () => {
-    expect(
-      engineLabel({
-        ...base,
-        mode: 'live',
-        liveModel: 'gemini-3.5-transcribe-live',
-      }),
-    ).toBe('Gemini Live · gemini-transcribe-live-1');
-  });
-});
-
-describe('capabilityChips', () => {
-  it('lists only the features that are on, in a fixed order', () => {
-    expect(
-      capabilityChips({
-        hinglishOutput: true,
-        glideTypingEnabled: true,
-        autocorrectEnabled: true,
-        spokenLanguage: 'hi',
-      }),
-    ).toEqual(['Hinglish', 'Glide', 'Autocorrect', 'HI']);
-    expect(
-      capabilityChips({
-        hinglishOutput: false,
-        glideTypingEnabled: false,
-        autocorrectEnabled: false,
-        spokenLanguage: '',
-      }),
-    ).toEqual([]);
-  });
-
-  it('treats missing fields from older native builds like Settings does', () => {
-    expect(capabilityChips({})).toEqual(['Glide']);
-  });
-});
+const voiceFacts = {
+  ...base,
+  speechProvider: 'gemini' as const,
+  hinglishOutput: false,
+  spokenLanguage: '',
+};
+const engine = (patch: Partial<Parameters<typeof summarizeEngine>[0]> = {}) =>
+  summarizeEngine({ ...voiceFacts, ...patch });
 
 describe('summarizeEngine', () => {
   it('is empty until settings load', () => {
     expect(summarizeEngine(null)).toBeNull();
-    expect(summarizeEngine({ ...base, spokenLanguage: 'en' })).toEqual({
-      engine: RAW_ENGINE,
-      chips: ['Glide', 'EN'],
+  });
+
+  it('names the speech engine in Raw, with no model id', () => {
+    expect(engine()).toEqual({
+      label: 'Speech engine',
+      name: 'Gemini',
+      topic: 'speech',
+      chips: [],
     });
+    expect(engine({ speechProvider: 'groq' })?.name).toBe('Groq');
+  });
+
+  it('names the AI provider and a compact model, and opens AI answers', () => {
+    expect(
+      engine({
+        mode: 'ai',
+        provider: 'openrouter',
+        model: 'google/gemma-4-26b-a4b-it:free',
+      }),
+    ).toMatchObject({
+      label: 'AI model',
+      name: 'OpenRouter · gemma-4-26b',
+      topic: 'ai',
+    });
+    expect(engine({ mode: 'ai' })?.name).toBe('Gemini · gemini-3.8-flash');
+  });
+
+  it('names the Live provider, with no model id', () => {
+    expect(engine({ mode: 'live' })).toMatchObject({
+      label: 'Live engine',
+      name: 'Gemini',
+      topic: 'live',
+    });
+    expect(engine({ mode: 'live', liveProvider: 'openai' })?.name).toBe(
+      'OpenAI',
+    );
+  });
+
+  it('shows only voice facts: Hinglish, and the spoken language by name', () => {
+    expect(
+      engine({ hinglishOutput: true, spokenLanguage: 'hi' })?.chips,
+    ).toEqual(['Hinglish', 'Hindi']);
+    expect(engine({ spokenLanguage: '' })?.chips).toEqual([]);
+    expect(engine({ spokenLanguage: 'auto' })?.chips).toEqual([]);
   });
 });

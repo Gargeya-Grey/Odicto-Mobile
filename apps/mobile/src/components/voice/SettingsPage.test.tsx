@@ -80,7 +80,6 @@ function Harness({
       checkingUpdate={false}
       topic={topic}
       onOpenTopic={noop}
-      onBack={noop}
     />
   );
 }
@@ -122,11 +121,11 @@ describe('Settings list', () => {
 });
 
 describe('Settings topics', () => {
-  it('opens one topic alone, with the way back', () => {
+  it('opens one topic alone; the header holds the way back', () => {
     for (const { id, title } of SETTINGS_TOPICS) {
       const html = page(id);
       expect(html).toContain(`<h1 id="voice-topic-title">${title}</h1>`);
-      expect(html).toContain('class="voice-back"');
+      expect(html).not.toContain('class="voice-back"');
       expect(html).not.toContain('voice-topic-line');
     }
     expect(page('keyboard')).not.toContain('Speech engine');
@@ -200,6 +199,36 @@ describe('Settings topics', () => {
     ).toContain('Live needs your OpenAI key.');
     for (const id of ['ai', 'polish', 'live'] as const)
       expect(page(id)).not.toContain('>Add key</button>');
+  });
+
+  it('speaks plainly about instructions, models and keys', () => {
+    expect(page('ai')).toContain('Your instructions for AI');
+    expect(page('ai')).toContain(
+      'aria-label="How your AI instructions are used"',
+    );
+    expect(page('polish')).toContain('Your instructions for Polish');
+    expect(page('polish')).toContain(
+      'aria-label="How your Polish instructions are used"',
+    );
+    expect(page('ai', { provider: 'openrouter' })).toContain(
+      'Could not load the models. Check your OpenRouter key and your connection.',
+    );
+    expect(
+      page('ai', { provider: 'openrouter', openrouterKeySet: false }),
+    ).toContain('Add your OpenRouter key to see its models.');
+    expect(page('ai')).toContain(
+      'The list comes from Google with your key. Your Google account may not have access to every model.',
+    );
+    expect(page('keys')).toContain('kept in this phone&#x27;s secure storage');
+    expect(page('speech')).toContain(
+      'Press Enter or type a comma after each one. Then tap Save changes.',
+    );
+    expect(page('keyboard')).toContain('How close to a key a tap must land.');
+    expect(page('keyboard')).toContain('Shows your words while you dictate.');
+    for (const { id } of SETTINGS_TOPICS)
+      expect(page(id).toLowerCase()).not.toMatch(
+        /system prompt|transcript(?!ion)/,
+      );
   });
 
   it('keeps theme, updates and the version together', () => {

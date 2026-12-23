@@ -3,11 +3,18 @@ import { addKeysLabel, type KeyOwner } from './providerKeys';
 import type { Readiness } from './voiceStatus';
 
 export type HomeStatus = {
-  tone: Readiness['tone'];
+  tone: 'ready' | 'setup';
   line: string;
-  /** Which small text button the row shows: scroll to setup, open the API keys, or resume. */
-  action: 'fix' | 'key' | 'resume' | null;
+  /** The step that the row's button does, or null when there is nothing to do. */
+  action: 'enable-keyboard' | 'switch-keyboard' | 'microphone' | 'key' | null;
+  button: 'Turn on' | 'Switch' | 'Allow' | 'Add' | null;
 };
+
+const setup = (
+  line: string,
+  action: HomeStatus['action'],
+  button: HomeStatus['button'],
+): HomeStatus => ({ tone: 'setup', line, action, button });
 
 /**
  * The one short line for the Home status row. "Ready" means that a dictation
@@ -18,43 +25,48 @@ export function describeHomeStatus(
   missingKeys: KeyOwner[] = [],
 ): HomeStatus | null {
   if (!readiness) return null;
-  if (readiness.tone === 'paused')
-    return { tone: 'paused', line: 'Paused', action: 'resume' };
-  if (readiness.tone === 'ready' && missingKeys.length > 0)
-    return { tone: 'setup', line: addKeysLabel(missingKeys), action: 'key' };
-  if (readiness.tone === 'ready')
-    return { tone: 'ready', line: 'Ready to dictate', action: null };
-  const keyboard = readiness.items.find((item) => item.key === 'keyboard');
-  const line =
-    keyboard && !keyboard.ok
-      ? keyboard.state === 'Not enabled'
-        ? 'Enable the Odicto keyboard'
-        : 'Select Odicto as your keyboard'
-      : 'Allow microphone access';
-  return { tone: 'setup', line, action: 'fix' };
+  if (readiness.keyboard === 'not-enabled')
+    return setup('Turn on the Odicto keyboard', 'enable-keyboard', 'Turn on');
+  if (readiness.keyboard === 'not-selected')
+    return setup('Switch to the Odicto keyboard', 'switch-keyboard', 'Switch');
+  if (!readiness.microphone)
+    return setup('Allow the microphone', 'microphone', 'Allow');
+  if (missingKeys.length > 0)
+    return setup(addKeysLabel(missingKeys), 'key', 'Add');
+  return {
+    tone: 'ready',
+    line: 'Ready to dictate',
+    action: null,
+    button: null,
+  };
 }
 
-/** One line under "Floating microphone". `overlayGranted` is unknown until the status loads. */
+type FloatingSettings = Pick<VoiceSettings, 'enabled' | 'paused'> | null;
+
+/** The floating microphone's switch. `overlayGranted` is unknown until the status loads. */
+export function floatingMicOn(
+  settings: FloatingSettings,
+  overlayGranted: boolean | undefined,
+): boolean {
+  return Boolean(
+    settings?.enabled && !settings.paused && overlayGranted !== false,
+  );
+}
+
+/** One line under "Floating microphone". */
 export function floatingMicLine(
-  settings: Pick<VoiceSettings, 'enabled' | 'paused'> | null,
+  settings: FloatingSettings,
   overlayGranted: boolean | undefined,
 ): string {
-  if (settings?.paused) return 'Paused, so the bubble is hidden';
-  if (settings?.enabled && overlayGranted === false)
-    return 'Needs overlay permission. See setup.';
-  if (settings?.enabled) return 'On screen over other apps';
-  return 'Keep voice controls within reach';
-}
-
-/** One line under "Pause Odicto". */
-export function pauseLine(paused: boolean): string {
-  return paused
-    ? 'Paused. The floating microphone is hidden.'
-    : 'Hides the floating microphone for protected apps';
+  if (floatingMicOn(settings, overlayGranted))
+    return 'Shown over your other apps';
+  if (settings?.paused) return 'Hidden for now. Turn it on to show it again.';
+  if (settings?.enabled) return 'Needs permission to show over other apps.';
+  return 'A mic button over your other apps';
 }
 
 export const MODE_HINT: Record<VoiceSettings['mode'], string> = {
-  raw: 'Types exactly what you say.',
+  raw: 'Types what you say, with punctuation.',
   ai: 'Writes or edits from your instruction.',
-  live: 'Shows words while you speak.',
+  live: 'Shows your words while you speak.',
 };

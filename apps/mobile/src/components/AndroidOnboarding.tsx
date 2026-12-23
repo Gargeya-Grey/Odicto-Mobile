@@ -7,6 +7,7 @@ import {
   CLIPBOARD_CONSENT_TITLE,
   describeClipboardSaving,
 } from '../lib/clipboardConsent';
+import { runSetupStep } from '../lib/setupStep';
 
 type Step = {
   key: string;
@@ -43,31 +44,26 @@ export function AndroidOnboarding({
   if (!onboarding.supported) return null;
   const overlaySupported = status?.overlaySupported ?? false;
 
-  const run = (action: () => Promise<void>) =>
-    void action()
-      .catch(() => undefined)
-      .then(onRefresh);
-
   const steps: Step[] = [
     {
       key: 'microphone',
       ready: Boolean(status?.microphone),
-      label: 'Allow microphone access',
+      label: 'Allow the microphone',
       action: 'Allow',
       run: onboarding.requestMicrophone,
     },
     {
       key: 'ime-enabled',
       ready: Boolean(status?.imeEnabled),
-      label: 'Enable Odicto Keyboard',
-      action: 'Enable',
+      label: 'Turn on the Odicto keyboard',
+      action: 'Turn on',
       run: onboarding.openKeyboardSettings,
     },
     {
       key: 'ime-selected',
       ready: Boolean(status?.imeSelected),
-      label: 'Select Odicto as current keyboard',
-      action: 'Select',
+      label: 'Switch to the Odicto keyboard',
+      action: 'Switch',
       run: onboarding.showKeyboardPicker,
     },
   ];
@@ -85,7 +81,7 @@ export function AndroidOnboarding({
       {
         key: 'overlay',
         ready: Boolean(status?.overlay),
-        label: 'Allow floating microphone',
+        label: 'Allow the floating microphone',
         action: 'Allow',
         run: onboarding.openOverlaySettings,
         optional: true,
@@ -93,7 +89,7 @@ export function AndroidOnboarding({
       {
         key: 'notifications',
         ready: Boolean(status?.notifications),
-        label: 'Allow recording notifications',
+        label: 'Allow notifications while recording',
         action: 'Allow',
         run: onboarding.requestNotifications,
         optional: true,
@@ -116,7 +112,7 @@ export function AndroidOnboarding({
         type="button"
         className="voice-rowbtn voice-step"
         data-ready={step.ready ? 'true' : 'false'}
-        onClick={() => run(step.run)}
+        onClick={() => runSetupStep(step.run, onRefresh)}
       >
         <span className="voice-step-mark" aria-hidden="true">
           {step.ready ? <Check size={14} /> : null}
@@ -141,7 +137,7 @@ export function AndroidOnboarding({
   );
 
   return (
-    <section className="voice-section" id="voice-setup">
+    <section className="voice-section">
       {heading && <SectionLabel id="voice-setup-title" title="Android setup" />}
       <Group labelledBy={heading ? 'voice-setup-title' : undefined}>
         {status === null && (
@@ -185,23 +181,25 @@ export function AndroidOnboarding({
                 checked={consent.checked}
                 disabled={consent.disabled}
                 onChange={(enabled) =>
-                  run(() => onboarding.setClipboardSaving(enabled))
+                  runSetupStep(
+                    () => onboarding.setClipboardSaving(enabled),
+                    onRefresh,
+                  )
                 }
               />
             )}
           />
         )}
       </Group>
-      {!requiredDone && status !== null && (
+      {!requiredDone && overlaySupported && (
         <Footer>
-          Enable and select the keyboard. The floating microphone is optional
-          and types through it, so it works wherever the Odicto keyboard does.
+          The floating microphone is optional. It types through the Odicto
+          keyboard, so it works wherever the keyboard does.
         </Footer>
       )}
       {note && (
         <Footer>
-          Odicto disables voice input in password, phone, numeric/payment-like,
-          and protected fields.
+          Voice typing is off in password, phone, number and payment fields.
         </Footer>
       )}
     </section>

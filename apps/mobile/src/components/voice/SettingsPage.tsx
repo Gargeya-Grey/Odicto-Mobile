@@ -37,6 +37,7 @@ import {
 import { AndroidOnboarding } from '../AndroidOnboarding';
 import {
   Chip,
+  ConfirmInPlace,
   Group,
   InfoButton,
   Row,
@@ -45,7 +46,6 @@ import {
   Switch,
 } from './controls';
 import {
-  ArrowLeft,
   AudioLines,
   ChevronRight,
   KeyRound,
@@ -66,7 +66,7 @@ import type { useSettingsDraft } from './useSettingsDraft';
 import { PersonalWordsView, usePersonalWords } from './PersonalWords';
 import { VocabularyTags } from './VocabularyTags';
 
-const TOPIC_ICON: Record<SettingsTopic, typeof ArrowLeft> = {
+const TOPIC_ICON: Record<SettingsTopic, typeof ChevronRight> = {
   speech: AudioLines,
   keys: KeyRound,
   ai: Sparkles,
@@ -84,13 +84,13 @@ const TOPIC_TEXT: Partial<
   speech: { caption: 'How Odicto hears you in Raw and AI.' },
   keys: {
     caption:
-      'Your own keys, stored with Android Keystore. Each key goes only to its own provider.',
+      "Your own keys, kept in this phone's secure storage. Each key goes only to its own provider.",
     info: 'Your phone connects directly to Google (Gemini), Groq, OpenAI and OpenRouter, with no Odicto server in between. Audio stays in memory only, for the current request or the current Live session.',
   },
   ai: {
     caption:
-      'AI uses the whole field unless you select part of it. That text goes to your AI provider with your spoken instruction.',
-    info: 'Keep the selection unchanged until the result replaces it; otherwise the result is saved to copy.',
+      'Say what you want written or changed. Odicto sends the selected text, or the whole field, to your AI provider with your instruction.',
+    info: 'If you change the text or move the selection before the answer arrives, Odicto replaces nothing. The answer waits for you to copy.',
   },
   polish: {
     caption:
@@ -98,33 +98,27 @@ const TOPIC_TEXT: Partial<
     info: 'Polish uses your chosen provider. Typing alone sends nothing. Password and protected fields are refused.',
   },
   live: {
-    caption: 'Words appear while you speak.',
-    info: "Live streams speech directly to your selected provider. Language and vocabulary hints under Speech also apply to Gemini Live. If Gemini Live drops, Odicto reconnects and replays the session's audio from memory. If Live cannot finish, or its final words are late, it sends that audio to gemini-transcribe-1 with your Gemini key, and again when Google is busy or slow (at most 5 requests).",
+    caption: 'Your words appear while you speak.',
+    info: "Your speech goes straight to the provider you choose. Language and vocabulary hints under Speech also apply to Gemini Live. If Gemini Live drops, Odicto reconnects and sends the session's audio again from memory. If Live cannot finish, or its last words are late, Odicto sends that audio to Google's gemini-transcribe-1 with your Gemini key, and asks again when Google is busy or slow (at most 5 requests).",
   },
 };
 
 type Voice = ReturnType<typeof useVoiceSettings>;
 type Draft = ReturnType<typeof useSettingsDraft>;
 
-/** The top of a topic page: the way back, the title, and one quiet line. */
+/** The top of a topic page: the title and one quiet line. The header holds the way back. */
 function TopicHeader({
   title,
   caption,
   info,
-  onBack,
 }: {
   title: string;
   caption?: string;
   info?: string;
-  onBack: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="voice-page-title">
-      <button type="button" className="voice-back" onClick={onBack}>
-        <ArrowLeft size={16} />
-        Settings
-      </button>
       <div className="voice-topic-headline">
         <h1 id="voice-topic-title">{title}</h1>
         {info && (
@@ -191,11 +185,14 @@ function KeyRow({
 }) {
   const value = draft.keys[name];
   const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // Save and Discard empty the field from outside; the row then folds again.
   useEffect(() => {
-    if (value === '' && document.activeElement !== input.current)
+    if (value === '' && document.activeElement !== input.current) {
       setOpen(false);
+      setRemoving(false);
+    }
   }, [value]);
   const editing = open || value !== '';
   const provider = label.replace(/ key$/, '');
@@ -216,6 +213,7 @@ function KeyRow({
   const close = () => {
     draft.setKey(name, '');
     setOpen(false);
+    setRemoving(false);
   };
   return (
     <Row
@@ -281,31 +279,43 @@ function KeyRow({
                     {error}
                   </p>
                 )}
-                <div className="voice-key-actions">
-                  {isSet && (
+                {removing ? (
+                  <ConfirmInPlace
+                    label={`Confirm removing the ${provider} key`}
+                    question={`Remove your ${provider} key from this phone?`}
+                    action="Remove"
+                    disabled={draft.saving}
+                    busy={draft.saving}
+                    onConfirm={() => {
+                      onRemove();
+                      close();
+                    }}
+                    onCancel={() => setRemoving(false)}
+                  />
+                ) : (
+                  <div className="voice-key-actions">
+                    {isSet && (
+                      <button
+                        type="button"
+                        className="voice-link"
+                        data-tone="danger"
+                        aria-label={`Remove saved ${provider} key`}
+                        disabled={draft.saving}
+                        onClick={() => setRemoving(true)}
+                      >
+                        Remove saved key
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="voice-link"
-                      data-tone="danger"
-                      aria-label={`Remove saved ${provider} key`}
                       disabled={draft.saving}
-                      onClick={() => {
-                        onRemove();
-                        close();
-                      }}
+                      onClick={close}
                     >
-                      Remove saved key
+                      Cancel
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="voice-link"
-                    disabled={draft.saving}
-                    onClick={close}
-                  >
-                    Cancel
-                  </button>
-                </div>
+                  </div>
+                )}
               </>
             )
           : undefined
@@ -344,7 +354,6 @@ export function SettingsPage({
   checkingUpdate,
   topic,
   onOpenTopic,
-  onBack,
 }: {
   settings: VoiceSettings | null;
   status: OnboardingStatus | null;
@@ -364,7 +373,6 @@ export function SettingsPage({
   /** The open topic, or null for the list of topics. */
   topic: SettingsTopic | null;
   onOpenTopic: (topic: SettingsTopic) => void;
-  onBack: () => void;
 }) {
   const now = useNow();
   const [modelSearch, setModelSearch] = useState('');
@@ -462,7 +470,7 @@ export function SettingsPage({
     'missing-key': 'Save a Gemini key under API keys to load Google models.',
   }[geminiCatalogStatus];
   const geminiHint =
-    'Opening this menu checks Google using your saved key. A listing does not guarantee access; Google determines access and quota.';
+    'The list comes from Google with your key. Your Google account may not have access to every model.';
   const polishCatalogModel = models.find((item) => item.id === polishModel);
   const selectedModel = model || DEFAULT_OPENROUTER_MODEL;
   const selectedModelLabel = models.find((item) => item.id === selectedModel);
@@ -471,12 +479,12 @@ export function SettingsPage({
   const modelHint =
     provider === 'openrouter'
       ? loadingModels
-        ? 'Loading the current OpenRouter model catalog…'
+        ? 'Loading models from OpenRouter…'
         : models.length > 0
-          ? 'Models are loaded from OpenRouter. Requests prefer the lowest-latency provider with low thinking enabled.'
+          ? "From OpenRouter's current list. Odicto asks for the fastest provider of the model you pick."
           : settings?.openrouterKeySet
-            ? 'Could not load OpenRouter models. Save a valid key and try again.'
-            : 'Save your OpenRouter key under API keys to load its models.'
+            ? 'Could not load the models. Check your OpenRouter key and your connection.'
+            : 'Add your OpenRouter key to see its models.'
       : geminiHint;
 
   const openKeys = () => onOpenTopic('keys');
@@ -512,6 +520,8 @@ export function SettingsPage({
                       <button
                         type="button"
                         className="voice-rowbtn voice-topic"
+                        // Back from the topic puts the focus here again.
+                        data-topic={id}
                         onClick={() => onOpenTopic(id)}
                       >
                         <span className="voice-topic-icon" aria-hidden="true">
@@ -547,7 +557,6 @@ export function SettingsPage({
         title={SETTINGS_TOPICS.find((item) => item.id === topic)!.title}
         caption={text?.caption}
         info={text?.info}
-        onBack={onBack}
       />
 
       {topic === 'speech' && (
@@ -616,7 +625,7 @@ export function SettingsPage({
             <Row
               title="Vocabulary hints"
               secondary="Names and terms to spell right."
-              info="Match the language you speak. Saved on your phone and sent to your speech engine with Raw and AI speech, and to Gemini with Gemini Live, including when Spoken language is Automatic. These are spelling and context hints; exact wording is not guaranteed. They are separate from your AI answer prompt. OpenAI Live uses them only while Hinglish output is on."
+              info="Match the language you speak. Saved on your phone and sent to your speech engine with Raw and AI speech, and to Gemini with Gemini Live, including when Spoken language is Automatic. These are spelling and context hints; exact wording is not guaranteed. They are separate from your instructions for AI. OpenAI Live uses them only while Hinglish output is on."
               asLabel
               below={({ id, describedBy }) => (
                 <VocabularyTags
@@ -759,9 +768,9 @@ export function SettingsPage({
               }
             />
             <Row
-              title="AI system prompt"
+              title="Your instructions for AI"
               asLabel
-              info="Saved on this device and sent only with AI requests. Odicto's built-in instructions already handle editing and drafting, keep your language, and return only the text to insert. Choose 'Add to Odicto's rules' to put your own notes (your name, role, tone) after them, or 'Replace them' to write the whole prompt yourself. Maximum 8,000 characters; selected text is limited to 20,000 characters."
+              info="Saved on this device and sent only with AI requests. Odicto's built-in instructions already handle editing and drafting, keep your language, and return only the text to insert. Choose 'Add to Odicto's rules' to put your own notes (your name, role, tone) after them, or 'Replace them' to write all the instructions yourself. Maximum 8,000 characters; selected text is limited to 20,000 characters."
               hint={promptHint(
                 draft.value('systemPromptMode') ?? 'append',
                 (draft.value('systemPrompt') ?? '').trim() !== '',
@@ -770,7 +779,7 @@ export function SettingsPage({
               below={({ id, describedBy }) => (
                 <>
                   <Segmented
-                    label="How your AI prompt is used"
+                    label="How your AI instructions are used"
                     options={PROMPT_MODE_OPTIONS}
                     value={draft.value('systemPromptMode') ?? 'append'}
                     onChange={(systemPromptMode) =>
@@ -779,8 +788,7 @@ export function SettingsPage({
                   />
                   <textarea
                     id={id}
-                    className="voice-input"
-                    style={{ marginTop: 10 }}
+                    className="voice-input voice-prompt"
                     value={draft.value('systemPrompt') ?? ''}
                     onChange={(event) =>
                       draft.setFields({ systemPrompt: event.target.value })
@@ -830,10 +838,10 @@ export function SettingsPage({
                 polishProvider === 'gemini'
                   ? geminiHint
                   : loadingModels
-                    ? 'Loading the current OpenRouter model catalog…'
+                    ? 'Loading models from OpenRouter…'
                     : models.length > 0
                       ? 'Search by name or ID. To use a model that is not listed, type its full ID, such as vendor/model.'
-                      : 'The catalog did not load. Type a full model ID, such as vendor/model.'
+                      : 'Could not load the models. Type a full model ID, such as vendor/model.'
               }
               below={({ id, labelId, describedBy }) =>
                 polishProvider === 'gemini' ? (
@@ -886,9 +894,9 @@ export function SettingsPage({
               }
             />
             <Row
-              title="Text polish system prompt"
+              title="Your instructions for Polish"
               asLabel
-              info="The built-in rules clean up dictation: they remove um, uh and other fillers, stutters and false starts, then fix spelling, grammar, punctuation and capitalization while keeping your wording, tone and language (including Hinglish) and leaving names, links, @mentions and emojis alone. Choose 'Add to Odicto's rules' to add your own notes after them (for example spellings to keep), or 'Replace them' to write the whole prompt yourself. A model can still make mistakes; review its result. Fields over 20,000 characters are refused rather than partially rewritten."
+              info="The built-in rules clean up dictation: they remove um, uh and other fillers, stutters and false starts, then fix spelling, grammar, punctuation and capitalization while keeping your wording, tone and language (including Hinglish) and leaving names, links, @mentions and emojis alone. Choose 'Add to Odicto's rules' to add your own notes after them (for example spellings to keep), or 'Replace them' to write all the instructions yourself. A model can still make mistakes; review its result. Fields over 20,000 characters are refused rather than partially rewritten."
               hint={promptHint(
                 draft.value('polishSystemPromptMode') ?? 'append',
                 (draft.value('polishSystemPrompt') ?? '').trim() !== '',
@@ -897,7 +905,7 @@ export function SettingsPage({
               below={({ id, describedBy }) => (
                 <>
                   <Segmented
-                    label="How your Polish prompt is used"
+                    label="How your Polish instructions are used"
                     options={PROMPT_MODE_OPTIONS}
                     value={draft.value('polishSystemPromptMode') ?? 'append'}
                     onChange={(polishSystemPromptMode) =>
@@ -906,8 +914,7 @@ export function SettingsPage({
                   />
                   <textarea
                     id={id}
-                    className="voice-input"
-                    style={{ marginTop: 10 }}
+                    className="voice-input voice-prompt"
                     value={draft.value('polishSystemPrompt') ?? ''}
                     onChange={(event) =>
                       draft.setFields({
@@ -1060,12 +1067,12 @@ export function SettingsPage({
             />
             <Row
               title="Tap tolerance"
-              secondary="How much of each key’s touch cell counts."
+              secondary="How close to a key a tap must land."
               info={
                 <>
-                  Keep the visible gaps. Forgiving uses each key’s full touch
-                  cell; Precise uses only the visible key. Touch regions never
-                  overlap. This does not change hardware touch sensitivity.
+                  Forgiving also counts taps in the gaps around a key. Precise
+                  counts only taps on the key itself. The keys look the same
+                  either way.
                   <br />
                   <br />
                   Using a screen protector on Samsung? Try Settings &gt; Display
@@ -1141,8 +1148,8 @@ export function SettingsPage({
             <PersonalWordsView {...personalWords} disabled={off} />
             <Row
               title="Show text preview"
-              secondary="Words under the voice status."
-              info="Show processed words below the voice status. Turn off for smaller controls; words still go to your editor and history."
+              secondary="Shows your words while you dictate."
+              info="Shows the words near the microphone while you dictate. Turn it off for smaller controls. Your words still go to the text field and to History."
               trailing={({ describedBy }) => (
                 <Switch
                   label="Show text preview"
@@ -1163,7 +1170,7 @@ export function SettingsPage({
           <Group>
             <Row
               title="Theme"
-              info="The navbar button switches between light and dark. Choose System here to follow your phone again. The keyboard and floating microphone follow this setting too."
+              info="The button at the top switches between light and dark. Choose System to follow your phone. The keyboard and the floating microphone follow this too."
               below={({ describedBy }) => (
                 // The new theme grows from the segment that was tapped.
                 <div

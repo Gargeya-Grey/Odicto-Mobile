@@ -1,6 +1,6 @@
 import type { UpdateStatus } from '../native/update';
 
-export type UpdateCardText = { title: string; line: string };
+type UpdateCardText = { title: string; line: string };
 
 /** The words on the "new version" card, or null when there is nothing to offer. */
 export function describeUpdate(

@@ -6,8 +6,8 @@ const ready: OnboardingStatus = {
   microphone: true,
   imeEnabled: true,
   imeSelected: true,
-  overlay: true,
-  notifications: true,
+  overlay: false,
+  notifications: false,
   overlaySupported: true,
   clipboardSaving: false,
 };
@@ -15,48 +15,22 @@ const ready: OnboardingStatus = {
 describe('summarizeReadiness', () => {
   it('waits for both inputs', () => {
     expect(summarizeReadiness(null, ready)).toBeNull();
-    expect(
-      summarizeReadiness({ enabled: false, paused: false }, null),
-    ).toBeNull();
+    expect(summarizeReadiness({}, null)).toBeNull();
   });
 
-  it('is ready when keyboard and microphone are set up', () => {
-    const result = summarizeReadiness({ enabled: true, paused: false }, ready);
-    expect(result?.tone).toBe('ready');
-    expect(result?.items.map((item) => item.state)).toEqual([
-      'Ready',
-      'Allowed',
-      'On',
-    ]);
-  });
-
-  it('asks to finish setup and names the keyboard problem', () => {
-    const result = summarizeReadiness(
-      { enabled: false, paused: false },
-      { ...ready, imeSelected: false },
-    );
-    expect(result?.tone).toBe('setup');
-    expect(result?.items[0]).toMatchObject({
-      state: 'Not selected',
-      ok: false,
+  it('needs only the keyboard and the microphone, not the floating one', () => {
+    expect(summarizeReadiness({}, ready)).toEqual({
+      keyboard: 'ready',
+      microphone: true,
     });
   });
 
-  it('reports paused before anything else', () => {
-    const result = summarizeReadiness(
-      { enabled: true, paused: true },
-      { ...ready, microphone: false },
-    );
-    expect(result?.tone).toBe('paused');
-    expect(result?.items[2]).toMatchObject({ state: 'Paused', ok: false });
-  });
-
-  it('skips the floating microphone when the build has none', () => {
-    const result = summarizeReadiness(
-      { enabled: false, paused: false },
-      { ...ready, overlaySupported: false },
-    );
-    expect(result?.items).toHaveLength(2);
-    expect(result?.detail).toBe('Use the microphone on the Odicto keyboard.');
+  it('names the keyboard problem', () => {
+    expect(
+      summarizeReadiness({}, { ...ready, imeSelected: false })?.keyboard,
+    ).toBe('not-selected');
+    expect(
+      summarizeReadiness({}, { ...ready, imeEnabled: false })?.keyboard,
+    ).toBe('not-enabled');
   });
 });

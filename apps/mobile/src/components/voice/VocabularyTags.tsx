@@ -96,8 +96,7 @@ export function VocabularyTags({
         }}
       />
       <p className="voice-vocabulary-note">
-        Type a comma or press Enter to add a tag. Spaces keep a phrase together.
-        Save changes to keep your hints.
+        Press Enter or type a comma after each one. Then tap Save changes.
       </p>
       <p
         className="voice-vocabulary-error"

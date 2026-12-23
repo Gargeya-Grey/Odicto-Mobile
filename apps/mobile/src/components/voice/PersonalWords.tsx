@@ -14,10 +14,10 @@ import {
 } from '../../lib/personalWords';
 import { plural } from '../../lib/textStats';
 import { voice } from '../../native/voice';
-import { Chip, Row } from './controls';
+import { Chip, ConfirmInPlace, Row } from './controls';
 import { tap } from './useVoiceSettings';
 
-export type PersonalWordsStatus = 'loading' | 'ready' | 'unavailable' | 'error';
+type PersonalWordsStatus = 'loading' | 'ready' | 'unavailable' | 'error';
 
 export const PERSONAL_WORDS_LINE =
   'Words saved from + Word on the keyboard. Protected from autocorrect and prioritized for glide typing. Stored only on this device.';
@@ -86,8 +86,8 @@ export function PersonalWordsView({
           );
         if (status === 'error')
           return (
-            <div className="voice-words-line">
-              <p className="voice-row-note voice-words-failed" role="alert">
+            <div className="voice-retry">
+              <p className="voice-row-note" role="alert">
                 Could not load learned words.
               </p>
               <button type="button" className="voice-link" onClick={onRetry}>
@@ -183,34 +183,21 @@ export function PersonalWordsView({
             </p>
             {words.length > 0 &&
               (confirming ? (
-                <div
-                  className="voice-words-confirm"
-                  role="group"
-                  aria-label="Confirm clearing learned words"
-                >
-                  <p>
-                    Remove all{' '}
-                    <span className="voice-mono">{words.length}</span>{' '}
-                    {plural(words.length, 'word')}?
-                  </p>
-                  <button
-                    type="button"
-                    className="voice-link"
-                    data-tone="danger"
-                    disabled={locked}
-                    onClick={onClear}
-                  >
-                    Remove all
-                  </button>
-                  <button
-                    type="button"
-                    className="voice-link"
-                    disabled={busy}
-                    onClick={onCancelClear}
-                  >
-                    Cancel
-                  </button>
-                </div>
+                <ConfirmInPlace
+                  label="Confirm clearing learned words"
+                  question={
+                    <>
+                      Remove all{' '}
+                      <span className="voice-mono">{words.length}</span>{' '}
+                      {plural(words.length, 'word')}?
+                    </>
+                  }
+                  action="Remove all"
+                  disabled={locked}
+                  busy={busy}
+                  onConfirm={onClear}
+                  onCancel={onCancelClear}
+                />
               ) : (
                 <button
                   type="button"

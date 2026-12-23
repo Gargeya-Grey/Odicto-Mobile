@@ -1,5 +1,13 @@
 /** Pure helpers for the Odicto listbox: index limits and type-to-find. */
 
+/** True once no part of a box is inside a viewport this tall. */
+export function isOffScreen(
+  box: { top: number; bottom: number },
+  viewportHeight: number,
+): boolean {
+  return box.bottom <= 0 || box.top >= viewportHeight;
+}
+
 /** Resolve an active value without moving focus when options are refreshed. */
 export function indexOfActiveValue(
   options: readonly { value: string; disabled?: boolean }[],
