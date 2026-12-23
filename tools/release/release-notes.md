@@ -1,11 +1,35 @@
 ## What's changed in 1.13.0
 
+### Speaking
+
 - **Your last word stays whole.** If you let go of the microphone while you are still finishing a word, Odicto keeps listening until the word ends, for about half a second at most.
+- **You see when your words are in.** After typing, Odicto looks at the field and says "Text inserted" when your words are there. Otherwise Copy has them ready.
+- **A short gap in the internet is fine.** With Gemini, Odicto keeps trying for up to 25 seconds after you finish (longer for a long recording). It says so, and you can cancel.
+- **An interruption finishes your recording.** If the screen goes off, the time runs out or a system gesture gets in the way, Odicto writes down what you said so far.
+- **Live keeps listening when you move the cursor.** The typing stops there, and Copy has every word.
+- **AI needs no selection.** With nothing highlighted it works on the whole field. If you cancel, your cursor goes back to where it was.
+- **Music pauses while you speak** and goes on when you are done.
+- **The microphone tells you what it needs.** A tap shows how to speak. A muted microphone, a missing permission or a key that does not work is named right away.
+
+### The keyboard
+
+- **Backspace takes a whole emoji**, and the open emoji panel has its own Backspace.
+- **Capitals fit the field.** A name field gets one for each word. You can also hold Shift with one finger and type with another.
+- **Marks sit close to the word.** A comma or full stop after a suggestion you picked takes the place of its space.
+- **Fields that rearrange what you type**, such as card and phone numbers, leave your held key, caps lock, symbols and emoji panel as they are.
+- **Clearer with TalkBack.** It says whether Shift is on or locked, and can type when you lift your finger.
+
+### The app
+
 - **Adding a key is guided.** Each key row shows three short steps and a link to the page where you make the key.
 - **A new key is tested before it is saved.** Odicto asks the key's own provider whether the key works. If it does not, Odicto tells you there and saves nothing.
 - **Home says what is missing.** With no key for the mode you use, Home says "Add your Gemini key" and takes you there. It no longer says "Ready to dictate" too early.
+- **It opens straight onto Home**, in your own light or dark theme.
+- **You can delete your dictations**, one at a time or all of them, in History.
+- **One switch for the floating microphone** on Home. The Quick Settings tile always shows the same.
 - Fixed: the first tap on **Save changes** could do nothing while a text field was open.
-- Existing release keys, settings, and history are preserved by an in-place update. Debug remains a separate app.
+
+Existing release keys, settings, and history are preserved by an in-place update. Debug remains a separate app.
 
 ## Install
 
