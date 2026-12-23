@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { KEY_SOURCE, saveAfterTest, testKeys } from './keyCheck';
+import {
+  KEY_SOURCE,
+  refusalAfterEdit,
+  refusalOf,
+  saveAfterTest,
+  testKeys,
+} from './keyCheck';
 
 const works = { verdict: 'works' as const, message: '' };
 const wrong = { verdict: 'rejected' as const, message: 'Wrong key.' };
@@ -95,6 +101,21 @@ describe('saveAfterTest', () => {
       async () => false,
     );
     expect(saved.outcome).toBe('failed');
+  });
+});
+
+describe('refusal', () => {
+  it('goes to the first refused row of the page', () => {
+    expect(refusalOf({ openaiKey: 'b', groqKey: 'a' }).goTo).toBe('groqKey');
+    expect(refusalOf({}).goTo).toBeNull();
+  });
+
+  it('never moves to another refused key once the user edits one', () => {
+    const both = refusalOf({ geminiKey: 'a', groqKey: 'b' });
+    const edited = refusalAfterEdit(both, 'geminiKey');
+    expect(edited.goTo).toBeNull();
+    expect(edited.messages.geminiKey).toBeUndefined();
+    expect(edited.messages.groqKey).toBe('b');
   });
 });
 

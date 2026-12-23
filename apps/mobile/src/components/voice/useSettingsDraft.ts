@@ -1,6 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { voice, type VoiceSettings } from '../../native/voice';
 import {
+  NO_REFUSAL,
+  refusalAfterEdit,
+  refusalOf,
   saveAfterTest,
   type KeyName,
   type KeyValues,
@@ -49,8 +52,7 @@ export function useSettingsDraft(
   const [vocabulary, setVocabulary] = useState<VocabularyDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  // What to say at each refused key. Any change to that key's text ends it.
-  const [refused, setRefused] = useState<KeyValues>({});
+  const [refusal, setRefusal] = useState(NO_REFUSAL);
   const vocabularyState =
     vocabulary ?? vocabularyDraft(settings?.vocabularyHints ?? []);
   const polishModels = useRef<PolishModels>({});
@@ -69,12 +71,10 @@ export function useSettingsDraft(
   }, []);
   const setKey = useCallback((name: KeyName, text: string) => {
     setKeys((current) => ({ ...current, [name]: text }));
-    setRefused((current) => ({ ...current, [name]: undefined }));
+    setRefusal((current) => refusalAfterEdit(current, name));
   }, []);
-  const keyError = (name: KeyName): string | null => refused[name] ?? null;
-  const firstRefused = (Object.keys(NO_KEYS) as KeyName[]).find(
-    (name) => refused[name],
-  );
+  const keyError = (name: KeyName): string | null =>
+    refusal.messages[name] ?? null;
   const resetPolishModels = useCallback(() => {
     polishModels.current = {};
   }, []);
@@ -116,7 +116,7 @@ export function useSettingsDraft(
   const discard = useCallback(() => {
     setEdits({});
     setKeys(NO_KEYS);
-    setRefused({});
+    setRefusal(NO_REFUSAL);
     setVocabulary(null);
     resetPolishModels();
   }, [resetPolishModels]);
@@ -140,7 +140,7 @@ export function useSettingsDraft(
     }
     setSaving(true);
     setTesting(Object.keys(sent).length > 0);
-    setRefused({});
+    setRefusal(NO_REFUSAL);
     const { outcome, rejected } = await saveAfterTest(
       sent,
       (request) => voice.checkKey(request),
@@ -152,7 +152,7 @@ export function useSettingsDraft(
       setTesting(false);
       setSaving(false);
     });
-    setRefused(rejected);
+    setRefusal(refusalOf(rejected));
     if (outcome === 'saved') {
       setVocabulary(null);
       setEdits((current) => {
@@ -203,7 +203,7 @@ export function useSettingsDraft(
     keys,
     setKey,
     keyError,
-    firstRefused,
+    goToKey: refusal.goTo,
     dirty,
     discard,
     save,

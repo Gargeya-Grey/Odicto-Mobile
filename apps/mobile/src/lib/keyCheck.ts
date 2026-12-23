@@ -93,3 +93,27 @@ export async function saveAfterTest(
   const stored = await store(notes.join(' '));
   return { outcome: stored ? 'saved' : 'failed', rejected: {} };
 }
+
+/** What the key rows show after a refusal: a message per key, and the one row to go to. */
+export type Refusal = { messages: KeyValues; goTo: KeyName | null };
+export const NO_REFUSAL: Refusal = { messages: {}, goTo: null };
+
+/** Go to the first refused row, in the order of the page. */
+export function refusalOf(rejected: KeyValues): Refusal {
+  const names = Object.keys(KEY_SOURCE) as KeyName[];
+  return {
+    messages: rejected,
+    goTo: names.find((name) => rejected[name]) ?? null,
+  };
+}
+
+/**
+ * A changed key loses its message. The user is typing by then, so no row is
+ * gone to any more: the cursor must never move into another key's field.
+ */
+export function refusalAfterEdit(refusal: Refusal, name: KeyName): Refusal {
+  return {
+    messages: { ...refusal.messages, [name]: undefined },
+    goTo: null,
+  };
+}

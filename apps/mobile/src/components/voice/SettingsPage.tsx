@@ -203,7 +203,7 @@ function KeyRow({
   const error = draft.keyError(name);
   const errorId = `voice-${name}-error`;
   // Bring the refused key to the user: the row can be off screen, or on a page that just opened.
-  const toFix = Boolean(error) && draft.firstRefused === name;
+  const toFix = draft.goToKey === name;
   useEffect(() => {
     if (!toFix) return;
     // After the page's own scroll to the top.
