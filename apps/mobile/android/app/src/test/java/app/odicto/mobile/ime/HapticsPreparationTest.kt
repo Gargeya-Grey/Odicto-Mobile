@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.os.VibrationEffect
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
-import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,15 +32,18 @@ class HapticsPreparationTest {
             var rejectCapability = false
             var rejectRequest = false
             val requests = mutableListOf<VibrationEffect>()
+
+            /** Every test with this vibrator starts here: it outlives a test, and so would a refusal. */
+            fun clear() {
+                capabilityCalls = 0
+                rejectCapability = false
+                rejectRequest = false
+                requests.clear()
+            }
         }
     }
 
-    @Before @After fun clear() {
-        CountingVibrator.capabilityCalls = 0
-        CountingVibrator.rejectCapability = false
-        CountingVibrator.rejectRequest = false
-        CountingVibrator.requests.clear()
-    }
+    @Before fun clear() = CountingVibrator.clear()
 
     @Test fun unavailableHardwareCannotAbortKeyboardCreationOrTyping() {
         val context = ApplicationProvider.getApplicationContext<Context>()

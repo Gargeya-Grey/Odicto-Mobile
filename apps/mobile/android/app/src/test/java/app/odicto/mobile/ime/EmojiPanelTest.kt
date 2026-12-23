@@ -8,6 +8,7 @@ import app.odicto.mobile.R
 import app.odicto.mobile.storage.VoicePreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +20,8 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [35])
 @LooperMode(LooperMode.Mode.PAUSED)
 class EmojiPanelTest {
+    @Before fun clear() = HapticsPreparationTest.CountingVibrator.clear()
+
     private fun all(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { all(view.getChildAt(it)) } else emptyList()
 
     private fun open(text: String, pinned: List<String> = emptyList()) = HostedEditor(text).also { f ->
