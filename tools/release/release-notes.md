@@ -9,7 +9,7 @@
 - **Live keeps listening when you move the cursor.** The typing stops there, and Copy has every word.
 - **AI needs no selection.** With nothing highlighted it works on the whole field. If you cancel, your cursor goes back to where it was.
 - **Music pauses while you speak** and goes on when you are done.
-- **The microphone tells you what it needs.** A tap shows how to speak. A muted microphone, a missing permission or a key that does not work is named right away.
+- **The microphone tells you what it needs.** A tap shows how to speak. Odicto also tells you when the microphone is muted, a permission is missing or a key does not work.
 
 ### The keyboard
 
@@ -17,6 +17,7 @@
 - **Capitals fit the field.** A name field gets one for each word. You can also hold Shift with one finger and type with another.
 - **Marks sit close to the word.** A comma or full stop after a suggestion you picked takes the place of its space.
 - **Fields that rearrange what you type**, such as card and phone numbers, leave your held key, caps lock, symbols and emoji panel as they are.
+- **Apps no longer jump** when you leave a text field and tap it again quickly.
 - **Clearer with TalkBack.** It says whether Shift is on or locked, and can type when you lift your finger.
 
 ### The app
@@ -27,7 +28,9 @@
 - **It opens straight onto Home**, in your own light or dark theme.
 - **You can delete your dictations**, one at a time or all of them, in History.
 - **One switch for the floating microphone** on Home. The Quick Settings tile always shows the same.
+- **Save changes stays in sight** above the open keyboard. In a key field, the keyboard's Done key saves too.
 - Fixed: the first tap on **Save changes** could do nothing while a text field was open.
+- Fixed: two settings changed right after each other are both kept.
 
 Existing release keys, settings, and history are preserved by an in-place update. Debug remains a separate app.
 

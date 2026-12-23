@@ -1,5 +1,32 @@
 # S24 Ultra voice UI check
 
+## December 23: app and keyboard review for 1.13.0
+
+Phone: S24 Ultra, Android 17, Android System WebView 159, 120 Hz. The debug app ran the code that became 1.13.0, beside the released 1.12.0. The released keyboard stayed the active one, so the new keyboard and real dictation are not part of this evidence. They belong to the [activation test](android-development.md#activation-test) on the signed APK.
+
+### Seen on the phone, new app
+
+- Opening, with the phone light and Odicto dark: dark from the first frame, then the mark, then the finished Home in one step. The first opening after the update still starts light, because Android learns the choice there. Cold start 385 to 409 ms, finished Home after 621 to 664 ms (6 runs). It is calmer than before, not faster: from the first change on the screen to the finished Home took 824 to 831 ms (3 recorded runs), and 830 ms in the old build (1 run).
+- A page that ends (`Page.crash`): Home opens again and the process lives on. A second one within 10 s closes the screen only. A page lost in the background shows Home at the next opening. In the old build the whole process ended, and the keyboard runs in it.
+- History: 35 rows, a delete button on each, both questions. **Cancel** and an unknown entry delete nothing. No real entry was deleted.
+- Microphone refused twice: the third tap opens Android's page with the hint, and the step is done after the way back.
+- Save bar with the keyboard open: directly above the keys, folded and expanded, also while the page scrolls. The focused field stays in sight and one tap on **Discard** works. Before, the bar was hidden behind the keyboard.
+- The keyboard's Done key in a key field, with a made-up key: "This key does not work", nothing saved, the cursor back in the field.
+- Theme button, first switch after a start: the circle grows from the button (3 of 3 runs). Before, it stood still for about 0.1 s and then jumped half-way (3 of 3).
+- Home, Settings, Speech, API keys, Keyboard and Android setup at 150% text; landscape; Back by touch from all eight topics.
+- Frames of the debug build at 120 Hz (8.3 ms each, 3 runs): tabs p50 6 ms, p99 12 to 15 ms, 2.5 to 3.4% late; a topic and back p50 5 ms, p99 13 to 14 ms, 4.2% late; scrolling p50 5 to 6 ms, p99 8 to 14 ms, about 1% late.
+
+### Measured on the 1.12.0 keyboard
+
+- Typing: 4,985 frames, p50 5 ms, p90 6 ms, p99 22 ms, 1.6% late. A letter took 2.5 ms (p50) and never more than 9.7 ms. The emoji panel opens with one frame of 23 to 35 ms.
+- Height: about 0.3 s after a field was left, the hidden window's report fell from `[0,817]` to `[0,0]`, the whole window. An app whose field opened again after 0.4 or 0.6 s was told 455 pixels of keyboard instead of 144 for about 0.35 s (3 of 3 runs). After 0.05 to 0.32 s, and after 1 s or more, it was told 144 at once. Fixed for 1.13.0 and held by `KeyboardHeightReportTest`.
+
+### Not checked on a phone
+
+- The 1.13.0 keyboard: everything marked 23 Dec 2026 in the [keyboard recipes](../.agents/skills/verify-odicto-mobile/features/keyboard.md), and TalkBack. Robolectric tests cover it.
+- Real speech in Raw, AI and Live: the last word, a lost connection, a refused key during a dictation, music, a muted microphone, the level ring.
+- Saving a first real key, and deleting a real dictation.
+
 ## November 2: signed 1.8.0 release smoke tests
 
 - APK source: `f9cca8610b8cc73ea2c6a9719c22e3141632d960`, Android version 1.8.0/code 12, built and signed by GitHub Actions run `41403622344`. The signing certificate matches the existing release installation. The exact CI APK was installed in place without clearing app data, and its installed SHA-256 matches `b8bf8f9b0880aa753786617d3c8963efc385d58bcae50c2e01f3d73ef3d86e35`.

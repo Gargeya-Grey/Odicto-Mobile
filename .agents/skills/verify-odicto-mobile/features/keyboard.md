@@ -19,6 +19,7 @@ The Odicto keyboard starts in its voice-first layout, can expand for typing, and
 - `keyboard-refresh` keeps what the user holds and looks at when an app writes its own text into the field after every key (a card or phone number, a styled message): caps lock, the 123 page, an open emoji panel, a held Backspace, a held letter. A sent message returns to the letters.
 - `keyboard-reposition` lets the first Backspace count after a tap into a word that was just typed.
 - `keyboard-backspace` takes a whole emoji per press (a family, a flag, a skin tone, a keycap) and one sign of a written letter; a hold also empties a password or a private (incognito) field.
+- `keyboard-height` tells the app how much of the screen the keyboard takes: the header alone when it opens, also when a field closes and opens again within a second.
 - `keyboard-terminal` sends Backspace and Enter as keys to a terminal or a remote screen.
 - `keyboard-message` explains a refusal over the keys or over the open panel; with the keys folded away the header's status line says it.
 - `keyboard-screen-reader` says "Off", "On" or "Caps lock" after Shift, and marks every key as a key, so TalkBack can type when the finger lifts.
@@ -47,6 +48,7 @@ Preconditions: the dedicated target is unlocked and the debug keyboard is select
 - Check `keyboard-capital` in a synthetic contact form: in the name field, type two words and swipe a third; each starts with a capital. After `Done.` swipe a word: it starts with a capital too.
 - Check `keyboard-shift-hold` in an empty note: rest one thumb on Shift and type `nasa` with the other (`NASA`), lift Shift and type on in small letters. Repeat with a double tap and hold: the lock stays.
 - Check `keyboard-picked-word` with Autocorrect on: type `becuase`, tap `because` on the strip, then a comma (`because,`). Repeat with Space (one space only) and with two Spaces (`because. `). Then pick a word, tap elsewhere in the text and press Space: a space is typed there.
+- Check `keyboard-height`: focus a field, read `dumpsys window InputMethod | grep -o 'mGivenContentInsets=[^ ]*'`, leave the field and read it again for a second. The first number stays the same until the window has no surface. Before 23 Dec 2026 it fell to 0 (the whole window) about 0.3 s after the field was left, and an app whose field opened again within the next half second jumped up and down.
 - Check `keyboard-terminal` in a terminal app: type `ls`, Backspace, Enter, and hold Backspace on a longer line.
 - Check `keyboard-screen-reader` with TalkBack on: touch Shift and double-tap it twice (`On`, `Caps lock`), then choose lift to type in TalkBack's settings and type a word by touching and lifting.
 - Check `keyboard-emoji`: open the emoji, tap three, tap the rail's Backspace once and then hold it. The text empties, the panel stays open, and the button goes away with the panel. With one pinned emoji, it sits at the left edge, above the first recent one.
