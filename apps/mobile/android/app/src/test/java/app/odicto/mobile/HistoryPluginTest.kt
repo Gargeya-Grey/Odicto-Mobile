@@ -13,6 +13,7 @@ import app.odicto.mobile.dictation.DictationTarget
 import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.dictation.VoiceUi
 import app.odicto.mobile.plugins.VoicePlugin
+import app.odicto.mobile.recording.forgetHistoryDatabase
 import app.odicto.mobile.storage.HistoryDatabase
 import app.odicto.mobile.storage.HistoryEntry
 import com.getcapacitor.JSObject
@@ -74,17 +75,14 @@ class HistoryPluginTest {
     }
     private fun delete(id: String?) = run(Call("deleteHistory", JSObject().apply { id?.let { put("id", it) } }), plugin::deleteHistory)
 
-    /** The app keeps one open database for its whole life; Robolectric throws the file away after each test. */
-    private fun forgetDatabase() = HistoryDatabase::class.java.getDeclaredField("instance").run { isAccessible = true; set(null, null) }
-
     @Before fun empty() {
-        forgetDatabase()
+        forgetHistoryDatabase()
         VoiceSession.transportActive = false
         VoiceSession.update { VoiceUi() }
         DictationCoordinator.cancel()
         DictationCoordinator.unregisterTarget(DictationTarget.IME)
     }
-    @After fun leaveNothing() { HistoryDatabase.open(context).close(); empty() }
+    @After fun leaveNothing() = empty()
 
     @Test fun deletingOneDictationKeepsTheOthers() {
         save("a", 1); save("b", 2); save("c", 3)

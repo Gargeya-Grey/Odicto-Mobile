@@ -15,6 +15,8 @@ import app.odicto.mobile.dictation.*
 import app.odicto.mobile.network.DirectVoiceConfig
 import app.odicto.mobile.network.DirectVoiceTransport
 import app.odicto.mobile.network.VoiceConfigurationException
+import app.odicto.mobile.network.VoiceTransport
+import app.odicto.mobile.network.VoiceTransportFactory
 import app.odicto.mobile.storage.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -27,7 +29,7 @@ class AudioCaptureService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recorder: AudioRecord? = null
     private var capture: Job? = null
-    private var transport: DirectVoiceTransport? = null
+    private var transport: VoiceTransport? = null
     private val events = Mutex()
     private var editor = -1L
     private var operation = ""
@@ -100,7 +102,7 @@ class AudioCaptureService : Service() {
                         liveKey = if (mode == "live") credentials.get("voice-${settings.liveProvider}").orEmpty() else "")
                 }
                 if (ended || (operation.isNotEmpty() && !VoiceSession.owns(operation))) return@launch
-                val created = DirectVoiceTransport(config, operation, editor, { event -> scope.launch { events.withLock { receive(event.toString()) } } }, log = { if (verbose) android.util.Log.i(TAG, "transport: $it") })
+                val created = connection.create(config, operation, editor, { event -> scope.launch { events.withLock { receive(event.toString()) } } }, { if (verbose) android.util.Log.i(TAG, "transport: $it") })
                 transport = created
                 // The shared HTTP client is built on first use; keep that and the Live socket setup off the main thread.
                 withContext(Dispatchers.IO) { created.open() }
@@ -193,7 +195,8 @@ class AudioCaptureService : Service() {
                         // The finger often lifts before the last word has ended: read on while it still sounds.
                         if (finishing) stopFrame = ending.extend(framesRead, stopFrame)
                         if (finishing && CaptureTail.done(framesRead, stopFrame, SystemClock.uptimeMillis() - releasedAt)) break
-                        if (audioBytes >= 295L * 32000) { withContext(Dispatchers.Main) { if (VoiceSession.owns(operation)) VoiceSession.finish(this@AudioCaptureService) }; break }
+                        if (audioBytes >= WARNING_BYTES && audioBytes - count < WARNING_BYTES) scope.launch { warnOfLimit() }
+                        if (audioBytes >= LIMIT_BYTES) { withContext(Dispatchers.Main) { if (VoiceSession.owns(operation)) VoiceSession.finish(this@AudioCaptureService, "Time limit reached. Finishing…") }; break }
                     }
                     // The microphone stops the moment the loop ends: the wait for a slow handshake below records nothing.
                     try { audio.stop() } catch (_: Exception) {}
@@ -205,6 +208,14 @@ class AudioCaptureService : Service() {
             }
             true
         } catch (_: Exception) { error("Microphone unavailable. Check permissions."); false }
+    }
+
+    /** Nobody should be cut off in the middle of a sentence. */
+    private suspend fun warnOfLimit() {
+        val left = "${(LIMIT_BYTES - WARNING_BYTES) / BYTES_PER_SECOND} seconds left"
+        if (!finishing) updateVoice { it.copy(message = left) }
+        delay(5_000)
+        updateVoice { if (it.message == left) it.copy(message = "") else it }
     }
 
     private fun sendFrame(bytes: ByteArray, count: Int): Boolean = transport?.sendAudio(bytes, count) == true
@@ -296,5 +307,11 @@ class AudioCaptureService : Service() {
         const val ACTION_CANCEL = "app.odicto.CANCEL_RECORDING"
         const val EXTRA_OPERATION = "operationId"; const val EXTRA_SESSION = "editorSession"; private const val CHANNEL = "odicto-recording"; private const val TAG = "OdictoCapture"
         private const val FINISH_FLUSH_MS = 10_000L
+        private const val BYTES_PER_SECOND = 32_000L
+        /** The longest recording: what one request to a provider may carry. */
+        private const val LIMIT_BYTES = 295 * BYTES_PER_SECOND
+        private const val WARNING_BYTES = 265 * BYTES_PER_SECOND
+        /** How a recording reaches its provider. Only a test puts something else here. */
+        internal var connection = VoiceTransportFactory { config, operation, editor, event, log -> DirectVoiceTransport(config, operation, editor, event, log = log) }
     }
 }

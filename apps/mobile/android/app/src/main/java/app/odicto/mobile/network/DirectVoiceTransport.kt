@@ -56,7 +56,7 @@ class DirectVoiceTransport internal constructor(
     private val pause: (Long) -> Unit,
     private val background: (() -> Unit) -> Unit,
     private val later: (Long, () -> Unit) -> Unit,
-) {
+) : VoiceTransport {
     constructor(
         config: DirectVoiceConfig,
         operation: String,
@@ -106,25 +106,24 @@ class DirectVoiceTransport internal constructor(
         else null
     }
 
-    /** How long the service waits for the Live final after release before it calls [finishLiveFallback]. */
-    val liveFinalizationWaitMs: Long
+    override val liveFinalizationWaitMs: Long
         get() = if (config.liveProvider == LiveProvider.OPENAI) 15_000L else geminiLive?.finalWaitMs ?: 3_000L
 
-    /** How long the service then waits before it gives up. Gemini Live finishes through `gemini-transcribe-1` in that time. */
-    val liveFallbackWaitMs: Long
+    /** Gemini Live finishes through `gemini-transcribe-1` in that time. */
+    override val liveFallbackWaitMs: Long
         get() = if (config.liveProvider == LiveProvider.OPENAI) 1_000L else (geminiLive?.rescueWaitMs ?: 25_000L)
 
     /**
-     * How long the service waits for [finish] in Raw and AI before it reports a timeout: the speech budget, and in AI
-     * mode the answer request. The speech step always ends inside its budget with the provider's own message.
+     * The speech budget, and in AI mode the answer request. The speech step always ends inside its budget with the
+     * provider's own message.
      */
-    val finishLimitMs: Long
+    override val finishLimitMs: Long
         get() = (speech?.finishBudgetMs ?: GeminiTranscriber.budgetMs(0L)) + FINISH_MARGIN_MS + if (config.mode == "ai") ANSWER_WAIT_MS else 0L
 
     private fun transcriber(key: String) = GeminiTranscriber(key, languages, vocabulary, streamClient, repeatClient, log,
         onRetry = { emit(JSONObject().put("type", "notice").put("text", "Gemini is busy. Retrying.")) }, pause = pause)
 
-    fun open() {
+    override fun open() {
         checkSetting(config.mode in listOf("raw", "ai", "live")) { "Choose Raw, AI, or Live." }
         checkSetting(SpokenLanguage.isSupported(config.spokenLanguage)) { "Choose a supported spoken language or Automatic." }
         checkSetting(VocabularyHints.fits(config.vocabularyHints)) { "Keep vocabulary hints short." }
@@ -162,7 +161,7 @@ class DirectVoiceTransport internal constructor(
         geminiLive?.open()
     }
 
-    fun sendAudio(bytes: ByteArray, count: Int): Boolean {
+    override fun sendAudio(bytes: ByteArray, count: Int): Boolean {
         openaiLive?.let { return it.sendAudio(bytes, count) }
         geminiLive?.let { return it.sendAudio(bytes, count) }
         if (cancelled || finishing) return false
@@ -170,7 +169,7 @@ class DirectVoiceTransport internal constructor(
     }
 
     /** Called on IO after the capture loop has stopped. */
-    fun finish() {
+    override fun finish() {
         openaiLive?.let { it.finish(); return }
         geminiLive?.let { it.finish(); return }
         val engine = synchronized(this) {
@@ -282,12 +281,12 @@ class DirectVoiceTransport internal constructor(
     private fun fail(message: String) { if (!completed) emit(JSONObject().put("type", "error").put("message", message)) }
 
     /** The wait for a Live final is over. Gemini Live takes the final it has, or finishes through `gemini-transcribe-1`. */
-    fun finishLiveFallback() {
+    override fun finishLiveFallback() {
         openaiLive?.let { it.timeout(); return }
         geminiLive?.timeout()
     }
 
-    fun cancel() {
+    override fun cancel() {
         val active = synchronized(this) {
             if (cancelled) return
             cancelled = true; transcript = ""

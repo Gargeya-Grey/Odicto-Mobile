@@ -1,0 +1,132 @@
+package app.odicto.mobile.recording
+
+import android.app.Activity
+import android.content.Intent
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import app.odicto.mobile.VoicePluginTest
+import app.odicto.mobile.dictation.DeliveryOutcome
+import app.odicto.mobile.dictation.VoiceSession
+import app.odicto.mobile.dictation.VoiceUi
+import app.odicto.mobile.overlay.VoiceControlView
+import app.odicto.mobile.overlay.VoiceOverlayService
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
+
+/** What the user said is typed, or kept for them. Only the cancel button throws a recording away. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], shadows = [VoicePluginTest.EmptyCredentials::class])
+class NothingIsLostTest {
+    private fun bench(text: String = "", mode: String = "raw", run: RecordingBench.() -> Unit) = RecordingBench(text, mode).use(run)
+
+    @Test fun holdSpeakReleaseTypesTheWordsAndKeepsThem() = bench {
+        start(); speak(1_000); release(); answer("Hello there")
+        assertEquals("Hello there", field.text)
+        assertEquals(DeliveryOutcome.CONFIRMED, ui.delivery)
+        assertEquals(listOf("Hello there"), history().map { it.text })
+    }
+
+    @Test fun cancelIsTheOneWayToThrowARecordingAway() = bench {
+        start(); speak(1_000)
+        VoiceSession.cancel(field.service); pass(20)
+        assertTrue(provider.cancelled)
+        assertFalse(provider.finished)
+        assertEquals("idle", ui.phase)
+        assertEquals("", field.text)
+    }
+
+    /** With the floating microphone on, the power button used to delete everything that was said. */
+    @Test fun theScreenGoingDarkFinishesTheRecording() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val floating = Robolectric.buildService(VoiceOverlayService::class.java).create()
+        try {
+            bench {
+                start(locked = true); speak(1_000)
+                field.service.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); pass(20)
+                finished(); answer("Still here")
+                assertEquals(listOf("Still here"), history().map { it.text })
+            }
+        } finally {
+            floating.destroy()
+            ShadowSettings.setCanDrawOverlays(false)
+        }
+    }
+
+    @Test fun theScreenStaysOnWhileTheMicrophoneListens() {
+        val view = VoiceControlView(Robolectric.buildActivity(Activity::class.java).setup().get(), true)
+        view.render(VoiceUi("recording", "raw", locked = true))
+        assertTrue(view.keepScreenOn)
+        view.render(VoiceUi("processing", "raw"))
+        assertFalse("not while the phone only waits", view.keepScreenOn)
+    }
+
+    /** The microphone button of the keyboard, pressed with real touch events. */
+    private inner class Finger(private val bench: RecordingBench) {
+        private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        private val view = VoiceControlView(activity, true).also { activity.setContentView(it, FrameLayout.LayoutParams(it.requiredWidth, it.requiredHeight)) }
+        private val button: View
+        private val down: Long
+        init {
+            bench.pass(20)
+            button = (0 until view.childCount).map(view::getChildAt).single { it.contentDescription?.startsWith("Dictate") == true }
+            down = SystemClock.uptimeMillis()
+            send(MotionEvent.ACTION_DOWN, 0)
+            bench.pass(600)
+            bench.opened()
+        }
+        /** [fingers] are the ids that are on the button; the first one pressed it. */
+        fun send(action: Int, vararg fingers: Int) {
+            val properties = fingers.map { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
+            val places = fingers.map { MotionEvent.PointerCoords().apply { x = 20f + it; y = 20f; pressure = 1f; size = 1f } }.toTypedArray()
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, fingers.size, properties, places, 0, 0, 1f, 1f, 0, 0, 0, 0)
+            try { button.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+    }
+
+    @Test fun aGestureThatAndroidTakesOverFinishesTheRecording() = bench {
+        val finger = Finger(this)
+        speak(800)
+        microphone.open = true
+        finger.send(MotionEvent.ACTION_CANCEL, 0)
+        finished(); answer("Not deleted")
+        assertEquals("Not deleted", field.text)
+    }
+
+    @Test fun aSecondFingerChangesNothingAndTheFirstOneStillFinishes() = bench {
+        val finger = Finger(this)
+        speak(800)
+        finger.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0, 1); pass(20)
+        assertEquals("a palm on the button", "recording", ui.phase)
+        finger.send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0, 1); pass(20)
+        assertEquals("the palm left", "recording", ui.phase)
+        finger.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0, 1)
+        microphone.open = true
+        finger.send(MotionEvent.ACTION_POINTER_UP or (0 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0, 1)
+        finished()
+        finger.send(MotionEvent.ACTION_UP, 1)
+        answer("Both fingers")
+        assertEquals("Both fingers", field.text)
+    }
+
+    @Test fun theTimeLimitWarnsFirstAndThenFinishesWithAReason() = bench {
+        start(locked = true)
+        speak(264_000)
+        assertEquals("", ui.message)
+        speak(2_000)
+        assertEquals("30 seconds left", ui.message)
+        speak(30_000)
+        finished()
+        assertEquals("Time limit reached. Finishing…", ui.message)
+        answer("A long story")
+        assertEquals("A long story", field.text)
+    }
+}

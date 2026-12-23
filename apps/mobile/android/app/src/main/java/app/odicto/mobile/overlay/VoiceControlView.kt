@@ -68,6 +68,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     private var held = false
     private var moving = false
     private var downX = 0f; private var downY = 0f
+    /** The finger that pressed the microphone. A palm or a second finger that lands on it changes nothing. */
+    private var finger = MotionEvent.INVALID_POINTER_ID
     private val tapSequence = VoiceGestureTiming()
     private var target = ""
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -283,6 +285,8 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
     fun render(value: VoiceUi) {
         val previous = ui
         ui = value
+        // Nobody touches the phone while they speak hands-free, and a screen that times out ends the recording.
+        keepScreenOn = value.active
         if (keyboard) { renderKeyboard(value, previous); return }
         lock.listeningOnLock = value.phase == "recording" && !value.locked
         lock.level = if (lock.listeningOnLock) value.level else 0f
@@ -677,13 +681,16 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(tapHint)
                 if (ui.phase == "processing") return true
-                downX = e.rawX; downY = e.rawY; moving = false; held = false; target = ""
+                finger = e.getPointerId(0); downX = e.rawX; downY = e.rawY; moving = false; held = false; target = ""
                 mic.scaleX = 0.94f; mic.scaleY = 0.94f
                 if (!ui.busy) postDelayed(beginHold, VoiceGestureTiming.HOLD_MS)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val distance = hypot(e.rawX - downX, e.rawY - downY)
+                val at = e.findPointerIndex(finger)
+                if (at < 0) return true
+                val x = rawX(e, at); val y = rawY(e, at)
+                val distance = hypot(x - downX, y - downY)
                 if (!held && !ui.busy && distance > slop && !keyboard) {
                     if (!moving) {
                         moving = true
@@ -696,11 +703,11 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                         OverlayPresentation.collapse()
                         render(ui)
                     }
-                    drag?.invoke(e.rawX - downX, e.rawY - downY)
+                    drag?.invoke(x - downX, y - downY)
                 }
                 if (held && ui.active && !ui.locked) {
                     val next = listOf("lock" to lock).firstOrNull { (_, v) ->
-                        val p = IntArray(2); v.getLocationOnScreen(p); hypot(e.rawX - p[0] - v.width / 2f, e.rawY - p[1] - v.height / 2f) < dp(32)
+                        val p = IntArray(2); v.getLocationOnScreen(p); hypot(x - p[0] - v.width / 2f, y - p[1] - v.height / 2f) < dp(32)
                     }?.first ?: ""
                     if (next.isNotEmpty() && next != target) {
                         target = next
@@ -709,13 +716,15 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 }
                 return true
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (e.getPointerId(e.actionIndex) != finger) return true
+                finger = MotionEvent.INVALID_POINTER_ID
                 removeCallbacks(beginHold); mic.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
                 when {
                     moving -> {
                         tapSequence.reset()
                         // The place the finger lifted is part of the drag: the last move may stop short of it.
-                        drag?.invoke(e.rawX - downX, e.rawY - downY)
+                        drag?.invoke(rawX(e, e.actionIndex) - downX, rawY(e, e.actionIndex) - downY)
                         dragEnd?.invoke()
                     }
                     held -> if (!ui.locked) VoiceSession.finish(context)
@@ -733,10 +742,13 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
                 }
                 held = false; return true
             }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+            MotionEvent.ACTION_CANCEL -> {
+                finger = MotionEvent.INVALID_POINTER_ID
                 removeCallbacks(beginHold); mic.scaleX = 1f; mic.scaleY = 1f
                 tapSequence.reset()
-                if (held && ui.active && !ui.locked) VoiceSession.cancel(context)
+                // Android took the touch away, for a swipe from the edge say. What was said until then still counts:
+                // only the cancel button throws a recording away.
+                if (held && ui.active && !ui.locked) VoiceSession.finish(context)
                 // The system took the gesture mid-drag. The microphone is already where the user left it,
                 // so that is what gets saved; otherwise it would jump back on the next show.
                 if (moving) dragEnd?.invoke()
@@ -745,6 +757,9 @@ class VoiceControlView(context: Context, private val keyboard: Boolean = false) 
         }
         return true
     }
+    /** Where one finger is on the screen. Before Android 10 only the first finger's place is given; the others lie that far from it. */
+    private fun rawX(e: MotionEvent, at: Int) = if (Build.VERSION.SDK_INT >= 29) e.getRawX(at) else e.rawX + e.getX(at) - e.getX(0)
+    private fun rawY(e: MotionEvent, at: Int) = if (Build.VERSION.SDK_INT >= 29) e.getRawY(at) else e.rawY + e.getY(at) - e.getY(0)
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!keyboard) render(ui) }
     override fun onDetachedFromWindow() { removeCallbacks(collapseTimer); removeCallbacks(beginHold); removeCallbacks(tapHint); resizeJob?.let { removeCallbacks(it) }; resizeJob = null; super.onDetachedFromWindow() }
 

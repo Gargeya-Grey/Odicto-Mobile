@@ -52,7 +52,8 @@ class VoiceOverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             screenOff = intent?.action == Intent.ACTION_SCREEN_OFF
             recoveryAttempts = 0
-            if (screenOff && VoiceSession.state.value.active) VoiceSession.cancel(this@VoiceOverlayService)
+            // The microphone stops with the screen, but what was said is not thrown away: it is typed, or kept in the history.
+            if (screenOff && VoiceSession.state.value.active) VoiceSession.finish(this@VoiceOverlayService)
             refresh()
         }
     }

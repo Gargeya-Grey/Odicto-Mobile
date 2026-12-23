@@ -89,9 +89,9 @@ object VoiceSession {
         // all its text to the next key.
         VoicePreferences.update(context) { it.copy(mode = mode) }; update { it.copy(mode = mode) }
     }
-    fun finish(context: Context) {
+    fun finish(context: Context, message: String = "Finishing…") {
         if (!mutable.value.active) return
-        update { it.copy(phase = "processing", locked = false, level = 0f, message = "Finishing…") }
+        update { it.copy(phase = "processing", locked = false, level = 0f, message = message) }
         DictationCoordinator.process(session, operationId)
         // A rejected background service start means the capture service is already gone, not that the
         // process may die: resolve the session locally instead of throwing on the main thread.
