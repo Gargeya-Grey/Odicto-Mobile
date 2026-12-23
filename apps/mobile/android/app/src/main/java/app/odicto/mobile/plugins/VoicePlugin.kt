@@ -236,6 +236,20 @@ class VoicePlugin : Plugin() {
             call.resolve(JSObject().put("entries", list))
         } catch (_: Exception) { call.reject("Could not read local history") }
     } }
+    /** Deletes from this phone, the only place where a dictation is kept. */
+    @PluginMethod fun deleteHistory(call: PluginCall) {
+        val id = call.getString("id").orEmpty()
+        if (id.isBlank()) { call.reject("Choose a dictation to delete"); return }
+        forgetHistory(call, id)
+    }
+    @PluginMethod fun clearHistory(call: PluginCall) = forgetHistory(call, null)
+    private fun forgetHistory(call: PluginCall, id: String?) { scope.launch {
+        try {
+            withContext(Dispatchers.IO) { HistoryDatabase.open(context).history().let { if (id == null) it.clear() else it.delete(id) } }
+            VoiceSession.forget(id)
+            call.resolve()
+        } catch (_: Exception) { call.reject("Could not delete from history") }
+    } }
     override fun handleOnDestroy() { scope.cancel(); super.handleOnDestroy() }
 
     private companion object {

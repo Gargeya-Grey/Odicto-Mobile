@@ -67,7 +67,7 @@ class AudioCaptureService : Service() {
         val cancel = PendingIntent.getService(this, 1, Intent(this, AudioCaptureService::class.java).setAction(ACTION_CANCEL).putExtra(EXTRA_OPERATION, operation), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // Promote before any validation: a startForegroundService() launch that never reaches
         // startForeground kills the process with ForegroundServiceDidNotStartInTimeException.
-        try { startForeground(17, NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle("Odicto voice session").setContentText("Microphone active only during recording").setOngoing(true).addAction(0, "Cancel", cancel).build()) }
+        try { startForeground(17, NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle("Odicto voice typing").setContentText("The microphone is on only while you record.").setOngoing(true).addAction(0, "Cancel", cancel).build()) }
         catch (_: Exception) { error("Android blocked recording. Use the keyboard mic."); return }
         if (!VoiceSession.owns(operation)) { ended = true; shutdown(); return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { error("Allow microphone access in Odicto."); return }

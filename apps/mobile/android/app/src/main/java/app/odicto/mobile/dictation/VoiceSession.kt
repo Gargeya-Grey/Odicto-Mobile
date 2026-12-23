@@ -102,6 +102,15 @@ object VoiceSession {
         if (!command(context, AudioCaptureService.ACTION_CANCEL)) transportActive = false
         DictationCoordinator.cancel(); operationId = ""; mutable.value = VoiceUi(mode = VoicePreferences.state.value.mode)
     }
+    /**
+     * The user deleted a dictation from the history: [id], or every one of them when it is null. The microphone's copy of the
+     * same text, kept for its Copy button, goes too. A dictation that is still running is not touched.
+     */
+    fun forget(id: String? = null) {
+        if (mutable.value.busy || id != null && !owns(id)) return
+        previewExpiry?.cancel()
+        mutable.value = VoiceUi(mode = mutable.value.mode)
+    }
     fun fail(message: String) {
         previewExpiry?.cancel()
         DictationCoordinator.fail(message)

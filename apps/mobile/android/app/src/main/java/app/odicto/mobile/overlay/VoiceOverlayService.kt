@@ -97,13 +97,13 @@ class VoiceOverlayService : Service() {
      */
     private fun promote(): Boolean {
         if (promoted) return true
-        if (Build.VERSION.SDK_INT >= 26) runCatching { getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel(CHANNEL, "Voice typing overlay", NotificationManager.IMPORTANCE_MIN)) }
+        if (Build.VERSION.SDK_INT >= 26) runCatching { getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel(CHANNEL, "Floating microphone", NotificationManager.IMPORTANCE_MIN)) }
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return try {
             startForeground(NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle("Odicto voice typing")
-                .setContentText("Floating microphone active over text fields")
+                .setContentTitle("Floating microphone is on")
+                .setContentText("Tap to open Odicto.")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build())
