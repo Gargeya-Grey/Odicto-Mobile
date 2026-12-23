@@ -10,9 +10,9 @@ The Odicto keyboard starts in its voice-first layout, can expand for typing, and
 - `keyboard-hold-slow-app` keeps the held symbol when the app reports the cursor late (a web page with a slow input handler, X reply, a search box).
 - `keyboard-comma` holds comma for 170ms: the full stop is under the finger wherever the finger rests on the key, and another mark needs a deliberate move.
 - `keyboard-newline` holds an action key (Done, Send, Go) for 300ms in a field of several lines: release types a new line, a slide to the action cell does the action. The action fires on release there.
-- `keyboard-rail` is the bottom row: emoji and clipboard in the left corner, the keyboard switch in the right corner, nothing under the space bar.
+- `keyboard-rail` is the bottom row: emoji and clipboard in the left corner, the keyboard switch in the right corner (with Backspace beside it while the emoji are open), nothing under the space bar.
 - `keyboard-capital` shows capital keys and a filled Shift arrow before a sentence-start letter; one Shift tap refuses it. Email, address and no-suggestions identifier fields show small letters.
-- `keyboard-emoji` inserts repeated emoji without closing the panel.
+- `keyboard-emoji` inserts repeated emoji without closing the panel. While the emoji cover the keys, a Backspace sits beside the keyboard switch: a tap takes one, a hold goes on. Every tap in the panel can be felt.
 - `keyboard-refresh` keeps what the user holds and looks at when an app writes its own text into the field after every key (a card or phone number, a styled message): caps lock, the 123 page, an open emoji panel, a held Backspace, a held letter. A sent message returns to the letters.
 - `keyboard-reposition` lets the first Backspace count after a tap into a word that was just typed.
 - `keyboard-backspace` takes a whole emoji per press (a family, a flag, a skin tone, a keycap) and one sign of a written letter; a hold also empties a password or a private (incognito) field.
@@ -40,6 +40,7 @@ Preconditions: the dedicated target is unlocked and the debug keyboard is select
 - Check `keyboard-reposition`: type `hello`, tap between `e` and `l`, tap Backspace once: `hllo`.
 - Check `keyboard-backspace`: insert 👨‍👩‍👧‍👦, 🇮🇳 and 👍🏽 from the panel or a paste and press Backspace three times: one goes each time and no part stays behind. Hold Backspace in a synthetic password field and in an incognito tab's address bar until both are empty.
 - Check `keyboard-terminal` in a terminal app: type `ls`, Backspace, Enter, and hold Backspace on a longer line.
+- Check `keyboard-emoji`: open the emoji, tap three, tap the rail's Backspace once and then hold it. The text empties, the panel stays open, and the button goes away with the panel. With one pinned emoji, it sits at the left edge, above the first recent one.
 - Check `keyboard-rail`: tap low on the space bar several times and confirm no panel opens; open emoji and clipboard from the left corner, also with the thumb on the screen edge; switch keyboards only on a dedicated device.
 
 - Check `keyboard-order`, `keyboard-hold` and `keyboard-capital` on a synthetic editor. Type "we do it now" fast with both thumbs and compare the exact text. Hold `g` and release (`&`), slide one cell (`G`), or slide off the strip (`g`). On a wide split layout, repeat at both edges of the `g` key and verify `-` lines up with `h` on `123`. In a password fixture, hold `a` and check that one `@` appears on release. Move the cursor during another hold and confirm the old touch writes nothing. In an empty text field, wait for capital keys and the filled Shift arrow, then tap Shift once to return to lowercase. In an email field, verify lowercase from the start. The trial host does not automate these checks.

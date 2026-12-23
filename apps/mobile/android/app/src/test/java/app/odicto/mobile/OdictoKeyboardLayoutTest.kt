@@ -95,7 +95,7 @@ class OdictoKeyboardLayoutTest {
         val row = inflate().findViewById<LinearLayout>(R.id.function_row)
         // The panels are in the left corner, the microphone and the switch in the right corner; a gap lies between.
         val descriptions = (0 until row.childCount).mapNotNull { row.getChildAt(it).contentDescription?.toString() }
-        assertEquals(listOf("Emoji", "Clipboard", "Hold to speak. Double tap for voice options.", "Switch to the next keyboard"), descriptions)
+        assertEquals(listOf("Emoji", "Clipboard", "Backspace", "Hold to speak. Double tap for voice options.", "Switch to the next keyboard"), descriptions)
         assertEquals(0, context.resources.getIdentifier("function_layout", "id", context.packageName))
     }
 

@@ -241,6 +241,7 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         resetGlide()
         releaseActive()
         clearSecondary()
+        releaseBackspace()
         primaryId = -1
     }
 
@@ -567,6 +568,14 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         repeatOwnerId = -1
         onBackspaceReleased?.invoke()
     }
+
+    /** Backspace held on a control beside the keys: one character now, and more until [releaseBackspace]. */
+    fun holdBackspace() {
+        press(backspaceSpec(0))
+        startRepeat(OUTSIDE_THE_KEYS)
+    }
+
+    fun releaseBackspace() = releaseRepeat(OUTSIDE_THE_KEYS)
 
     private fun backspaceSpec(ordinal: Int) = KeySpec(
         Key.BACKSPACE, "", "", BACKSPACE_WEIGHT, R.drawable.odicto_ic_backspace, repeatOrdinal = ordinal,
@@ -1918,6 +1927,8 @@ class OdictoKeyboardView(context: Context, attrs: AttributeSet? = null) : Linear
         private const val SPACE_WEIGHT = 6.13f
         /** The bottom row is the letter-key height times 1.2. Q and the spacebar share that rule. */
         private const val SPACE_ROW_SCALE = 1.2f
+        /** The owner of a repeat that no finger on the keys holds. A pointer id is never negative. */
+        private const val OUTSIDE_THE_KEYS = -2
         private const val NUMPAD_ROW_SCALE = 1.3f
 
         private fun numpadLayout(page: Page): List<List<KeySpec>> {

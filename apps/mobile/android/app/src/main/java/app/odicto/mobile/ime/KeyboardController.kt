@@ -9,6 +9,7 @@ import android.text.TextUtils
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -159,6 +160,7 @@ class KeyboardController(
         functionRow.findViewById<ImageButton>(R.id.function_mic).setOnClickListener { toggleVoice() }
         functionRow.findViewById<ImageButton>(R.id.function_emoji).setOnClickListener { toggleEmoji() }
         functionRow.findViewById<ImageButton>(R.id.function_clipboard).setOnClickListener { toggleClipboard() }
+        holdToDelete(functionRow.findViewById(R.id.function_backspace))
         functionRow.findViewById<ImageButton>(R.id.function_switch).setOnClickListener { switchKeyboard() }
         show(OdictoKeyboardView.Page.LETTERS)
     }
@@ -1582,7 +1584,26 @@ class KeyboardController(
         control.render(VoiceSession.state.value)
     }
 
+    /** The Backspace beside the open emoji works as the one on the keys: a press deletes at once, a hold goes on. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // TalkBack presses through the click listener.
+    private fun holdToDelete(button: View) {
+        button.setOnClickListener { keyboard.holdBackspace(); keyboard.releaseBackspace() }
+        button.setOnTouchListener { view, event ->
+            val held = when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+                else -> view.isPressed && event.x >= 0f && event.x < view.width && event.y >= 0f && event.y < view.height
+            }
+            if (held != view.isPressed) {
+                view.isPressed = held
+                if (held) keyboard.holdBackspace() else keyboard.releaseBackspace()
+            }
+            true
+        }
+    }
+
     private fun toggleEmoji() {
+        feedback()
         if (emojiPanel.visibility == View.VISIBLE) { closePanels(); return }
         val info = service.currentInputEditorInfo ?: editorInfo
         editorInfo = info
@@ -1591,10 +1612,12 @@ class KeyboardController(
         closePanels()
         buildEmojiPanel()
         showPanel(emojiPanel)
+        functionRow.findViewById<View>(R.id.function_backspace).visibility = View.VISIBLE
         markDock(functionRow.findViewById(R.id.function_emoji))
     }
 
     private fun toggleClipboard() {
+        feedback()
         if (clipboardPanel.visibility == View.VISIBLE) { closePanels(); return }
         val reason = EditorPolicy.clipboardRefusal(editorInfo)
         if (reason != null) { notice(reason); return }
@@ -1659,6 +1682,8 @@ class KeyboardController(
         clipboardPanel.visibility = View.GONE
         if (clipboardPanel.childCount > 0) clipboardPanel.removeAllViews()
         clipboard.close()
+        keyboard.releaseBackspace()
+        functionRow.findViewById<View>(R.id.function_backspace).apply { isPressed = false; visibility = View.GONE }
         markDock(null)
         refreshSpelling()
     }
@@ -1744,6 +1769,7 @@ class KeyboardController(
                 // After the background: assigning a background replaces the view's padding.
                 setPadding(dp(14), 0, dp(14), 0)
                 setOnClickListener {
+                    feedback()
                     val scrollX = row.scrollX
                     if (choice != emojiPage) fadeNextEmojiPage = true
                     emojiPage = choice
@@ -1769,8 +1795,16 @@ class KeyboardController(
 
     private fun emojiRow(entries: List<String>): View {
         val grid = GridLayout(context).apply { columnCount = GRID_COLUMNS }
-        for (entry in entries) grid.addView(emojiCell(entry))
+        for (entry in entries) grid.addView(emojiCell(entry), emojiPlace())
+        // A row that is not full keeps its empty places, so its emoji line up with the rows around it.
+        repeat(GRID_COLUMNS - entries.size) { grid.addView(android.widget.Space(context), emojiPlace()) }
         return grid
+    }
+
+    private fun emojiPlace() = GridLayout.LayoutParams().apply {
+        width = 0
+        height = dp(48)
+        columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
     }
 
     private fun emojiCell(entry: String): View = TextView(context).apply {
@@ -1784,11 +1818,6 @@ class KeyboardController(
         // A soft tile and a small press-in are the only feedback, so a tap never animates the grid itself.
         background = PressSurface.tile(context, 12f, insetDp = 2f)
         PressSurface.pressIn(this)
-        layoutParams = GridLayout.LayoutParams().apply {
-            width = 0
-            height = dp(48)
-            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-        }
         contentDescription = if (VoicePreferences.state.value.keys.pinnedEmoji.contains(entry)) {
             "Emoji $entry, pinned. Long press to unpin."
         } else {
@@ -1823,6 +1852,7 @@ class KeyboardController(
     fun showClipboardNotice(message: String) = notice(message)
 
     private fun commitEmoji(text: String) {
+        feedback()
         val info = service.currentInputEditorInfo ?: editorInfo
         val reason = EditorPolicy.emojiRefusal(info)
         if (reason != null) { notice(reason); return }

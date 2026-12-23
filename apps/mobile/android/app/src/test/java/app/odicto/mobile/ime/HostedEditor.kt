@@ -97,7 +97,7 @@ internal class HostedEditor(
     private val keys: OdictoKeyboardView get() = root.findViewById(R.id.ime_keyboard)
     fun <V : View> view(id: Int): V = root.findViewById(id)
 
-    private fun layOut() {
+    fun layOut() {
         val density = service.resources.displayMetrics.density
         root.measure(View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec((800 * density).toInt(), View.MeasureSpec.AT_MOST))
