@@ -25,7 +25,11 @@ class KeyboardStatusPresentation {
             return
         }
         val summary = when {
-            value.phase == "done" -> if (value.delivery == DeliveryOutcome.CONFIRMED) "Text inserted" else "Check field before pasting"
+            value.phase == "done" -> when (value.delivery) {
+                DeliveryOutcome.CONFIRMED -> "Text inserted"
+                DeliveryOutcome.REJECTED_STALE -> "Not inserted · Tap Copy"
+                else -> "Typed · Copy if missing"
+            }
             // The recording phase carries no message; the keyboard row still says what is happening.
             value.phase == "recording" && value.message.isBlank() -> if (value.locked) "Hands-free" else "Listening…"
             else -> value.message

@@ -47,15 +47,14 @@ object VoiceSession {
         val inserted = outcome == DeliveryOutcome.CONFIRMED
         update { it.copy(phase = "done", finalText = output, interim = "", level = 0f, resultId = id, inserted = inserted, delivery = outcome, historyPersistence = HistoryPersistence.PENDING,
             message = when (outcome) {
-                DeliveryOutcome.CONFIRMED -> "Inserted"
-                DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Insertion unverified · check field before pasting · Copy available"
-                DeliveryOutcome.REJECTED_STALE -> "Delivery failed or editor changed · check field before pasting · Copy available"
+                DeliveryOutcome.CONFIRMED -> "Text inserted"
+                DeliveryOutcome.ACCEPTED_UNVERIFIED -> "Typed · Copy it if it is missing"
+                DeliveryOutcome.REJECTED_STALE -> "The field changed, so nothing was typed · Copy your text"
             }) }
     }
     fun historyPersisted(id: String, saved: Boolean) {
         update { if (it.resultId != id || !owns(id) || it.phase != "done") it else
-            it.copy(historyPersistence = if (saved) HistoryPersistence.SAVED else HistoryPersistence.FAILED, message = it.message.substringBefore(" · Saved").substringBefore(" · History unavailable") +
-                if (saved) " · Saved to history" else " · History unavailable · copy your result") }
+            it.copy(historyPersistence = if (saved) HistoryPersistence.SAVED else HistoryPersistence.FAILED, message = it.message + if (saved) " · Saved to history" else " · Not saved to history") }
         if (saved && mutable.value.resultId == id && mutable.value.inserted) {
             previewExpiry?.cancel()
             previewExpiry = previewScope.launch { delay(2_000); update { it.expireResult(id) } }

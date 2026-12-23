@@ -13,8 +13,12 @@ import app.odicto.mobile.dictation.DictationCoordinator
 import app.odicto.mobile.dictation.VoiceSession
 import app.odicto.mobile.dictation.VoiceUi
 import app.odicto.mobile.storage.VoicePreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 
 /**
  * The real keyboard service connected to a text field that behaves the way Android's own does. A write changes the
@@ -60,13 +64,17 @@ internal class HostedEditor(
         settle()
     }
 
-    /** The finger lifts, and the provider answers with [text]. */
+    /** The finger lifts, and the provider answers with [text]. What follows is what the recording service does with it. */
     fun deliver(text: String): DeliveryOutcome {
         VoiceSession.finish(service)
-        val outcome = DictationCoordinator.deliver(VoiceSession.session, text, VoiceSession.operationId)
-        VoiceSession.completed(VoiceSession.operationId, text, outcome)
-        settle()
-        return outcome
+        var outcome: DeliveryOutcome? = null
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            val result = DictationCoordinator.confirm(DictationCoordinator.deliver(VoiceSession.session, text, VoiceSession.operationId))
+            VoiceSession.completed(VoiceSession.operationId, text, result)
+            outcome = result
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+        return checkNotNull(outcome) { "the delivery never ended" }
     }
 
     private fun report() { main.post {
@@ -89,8 +97,17 @@ internal class HostedEditor(
     inner class Connection : BaseInputConnection(View(service), true) {
         /** False behaves like an app that takes text but never answers a question about it. */
         var readable = true
+        /** True behaves like an app that accepts text and then throws it away, as a full field does. */
+        var drops = false
+        /** Above zero behaves like an app that shows its text only a few frames after it accepted it. */
+        var appliesAfterMs = 0L
         override fun getEditable(): Editable = content
-        override fun commitText(text: CharSequence?, newCursorPosition: Int) = super.commitText(text, newCursorPosition).also { report() }
+        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+            if (drops) return true
+            if (appliesAfterMs == 0L) return super.commitText(text, newCursorPosition).also { report() }
+            main.postDelayed({ super@Connection.commitText(text, newCursorPosition); report() }, appliesAfterMs)
+            return true
+        }
         override fun setComposingText(text: CharSequence?, newCursorPosition: Int) = super.setComposingText(text, newCursorPosition).also { report() }
         override fun setSelection(start: Int, end: Int) = super.setSelection(start, end).also { report() }
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) = super.deleteSurroundingText(beforeLength, afterLength).also { report() }

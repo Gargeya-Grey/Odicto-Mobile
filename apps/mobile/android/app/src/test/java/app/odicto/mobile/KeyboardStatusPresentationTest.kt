@@ -40,6 +40,15 @@ class KeyboardStatusPresentationTest {
         assertEquals("Listening", p.current(99000)!!.summary)
     }
 
+    @Test fun theEndOfADictationSaysWhatHappenedAndWhatToDo() {
+        fun summary(outcome: DeliveryOutcome) = KeyboardStatusPresentation().apply {
+            voice(VoiceUi(phase = "done", resultId = "one", finalText = "synthetic", message = "longer text", delivery = outcome), "one", 0, 3000)
+        }.current(0)!!.summary
+        assertEquals("Text inserted", summary(DeliveryOutcome.CONFIRMED))
+        assertEquals("Typed · Copy if missing", summary(DeliveryOutcome.ACCEPTED_UNVERIFIED))
+        assertEquals("Not inserted · Tap Copy", summary(DeliveryOutcome.REJECTED_STALE))
+    }
+
     @Test fun newActionsAndTerminalTransitionsGetTheirOwnAccessibleDeadline() {
         val p = KeyboardStatusPresentation()
         p.voice(VoiceUi(phase = "processing", message = "Processing"), "op", 0, 6000)

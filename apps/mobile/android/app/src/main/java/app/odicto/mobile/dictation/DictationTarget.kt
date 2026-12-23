@@ -13,6 +13,8 @@ interface DictationTarget {
     fun selectAll(): Boolean = false
     /** Puts a plain cursor at [position]. Only used to take back a highlight that Odicto itself made. */
     fun placeCursor(position: Int): Boolean = false
+    /** Whether the field now shows the text of the last accepted write, right before its cursor. False when it cannot be known. */
+    suspend fun showsDelivered(): Boolean = false
     fun refresh() = Unit
     fun beginLive(): Boolean = false
     fun writeLive(text: String, finish: Boolean): Boolean = false

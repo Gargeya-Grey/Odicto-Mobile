@@ -132,7 +132,7 @@ class AudioCaptureService : Service() {
                     }
                     ended = true; timeout?.cancel()
                     val output = event.getString("text"); val transcript = event.getString("transcript")
-                    val outcome = DictationCoordinator.deliver(editor, output, operation)
+                    val outcome = DictationCoordinator.confirm(DictationCoordinator.deliver(editor, output, operation))
                     // Durations, sizes and the outcome only: never audio, transcript, prompt or key.
                     if (verbose) android.util.Log.i(TAG, "result start->result=${SystemClock.uptimeMillis() - startedAt}ms release->result=${SystemClock.uptimeMillis() - releasedAt}ms recordedMs=${audioBytes / 32} outcome=$outcome")
                     VoiceSession.completed(operation, output, outcome)

@@ -73,6 +73,10 @@ object DictationCoordinator {
         return outcome
     }
 
+    /** Looks, for a moment, whether the field shows what [deliver] just wrote. It only reads: nothing is ever written twice. */
+    suspend fun confirm(outcome: DeliveryOutcome): DeliveryOutcome =
+        if (outcome == DeliveryOutcome.ACCEPTED_UNVERIFIED && target()?.showsDelivered() == true) DeliveryOutcome.CONFIRMED else outcome
+
     /**
      * Ends the operation. When nothing was written, a whole-field highlight that Odicto made goes away and the cursor
      * returns to its place: the next key would otherwise replace everything in the field. A selection that the user made,

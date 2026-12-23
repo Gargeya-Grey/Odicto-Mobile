@@ -78,6 +78,63 @@ class VoiceInEditorTest {
         }
     }
 
+    @Test fun wordsThatArriveAreConfirmed() {
+        HostedEditor("Hello ").use { host ->
+            host.startVoice("raw")
+            assertEquals(DeliveryOutcome.CONFIRMED, host.deliver("world."))
+            assertEquals("Hello world.", host.text)
+            assertEquals("Text inserted", VoiceSession.state.value.message)
+        }
+    }
+
+    @Config(sdk = [28])
+    @Test fun wordsThatArriveAreConfirmedOnOlderAndroid() {
+        HostedEditor("Hello ").use { host ->
+            host.startVoice("raw")
+            assertEquals(DeliveryOutcome.CONFIRMED, host.deliver("world."))
+        }
+    }
+
+    @Test fun anAiAnswerThatArrivesIsConfirmed() {
+        HostedEditor("make this polite", cursor = 4).use { host ->
+            host.startVoice("ai")
+            assertEquals(DeliveryOutcome.CONFIRMED, host.deliver("Could you please do this?"))
+        }
+    }
+
+    @Test fun aLiveDictationThatArrivesIsConfirmed() {
+        HostedEditor("Hello ").use { host ->
+            host.startVoice("live")
+            assertEquals(DeliveryOutcome.CONFIRMED, host.deliver("world."))
+            assertEquals("Hello world.", host.text)
+        }
+    }
+
+    @Test fun anAppThatShowsTheWordsAMomentLaterIsConfirmed() {
+        HostedEditor("Hello ").use { host ->
+            host.startVoice("raw")
+            host.connection.appliesAfterMs = 60
+            assertEquals(DeliveryOutcome.CONFIRMED, host.deliver("world."))
+        }
+    }
+
+    @Test fun anAppThatCannotBeReadIsNotConfirmed() {
+        HostedEditor("Hello ").use { host ->
+            host.startVoice("raw")
+            host.connection.readable = false
+            assertEquals(DeliveryOutcome.ACCEPTED_UNVERIFIED, host.deliver("world."))
+        }
+    }
+
+    /** The same words already stand before the cursor, so looking at the text alone would be fooled. */
+    @Test fun wordsThatTheAppDroppedAreNeverConfirmed() {
+        HostedEditor("yes").use { host ->
+            host.startVoice("raw")
+            host.connection.drops = true
+            assertEquals(DeliveryOutcome.ACCEPTED_UNVERIFIED, host.deliver("yes"))
+        }
+    }
+
     @Test fun choosingAiLeavesTheTextAlone() {
         HostedEditor("make this polite", cursor = 4).use { host ->
             VoiceSession.mode(host.service, "ai"); host.settle()

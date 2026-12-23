@@ -43,6 +43,9 @@ class OdictoImeService : InputMethodService() {
     private var liveInsertion: LiveInsertion? = null
     private var liveEditor: Long? = null
     private var liveConnection: android.view.inputmethod.InputConnection? = null
+    /** The last accepted voice write, until [showsDelivered] has looked for it: [text] must end at a plain cursor at [end]. */
+    private class Written(val editor: Long?, val connection: android.view.inputmethod.InputConnection, val end: Int, val text: String)
+    private var written: Written? = null
     private var clipboardCapture: ClipboardCapture? = null
     private var recoveryRow: LinearLayout? = null
     private var recoveryCovered = emptyMap<View, Int>()
@@ -91,6 +94,7 @@ class OdictoImeService : InputMethodService() {
         override fun insert(text: String): Boolean { val current = session ?: return false; return insertIfCurrent(current, text) }
         override fun selectAll() = this@OdictoImeService.selectAll()
         override fun placeCursor(position: Int) = this@OdictoImeService.placeCursor(position)
+        override suspend fun showsDelivered() = this@OdictoImeService.showsDelivered()
         override fun beginLive() = this@OdictoImeService.beginLive()
         override fun writeLive(text: String, finish: Boolean) = this@OdictoImeService.writeLive(text, finish)
         override suspend fun awaitLiveReady() = this@OdictoImeService.awaitLiveReady()
@@ -757,13 +761,33 @@ class OdictoImeService : InputMethodService() {
     fun insertIfCurrent(editorSession: Long, text: String): Boolean {
         val connection = currentInputConnection ?: return false
         if (session != editorSession || !DictationCoordinator.canInsert(editorSession) || !EditorPolicy.permits(currentInputEditorInfo)) return false
+        written = null
         val generation = selectionGeneration
         val target = DictationCoordinator.aiSelection
         if (target != null && !connection.finishComposingText()) return false
         if (target != null && !target.matches(readSelection())) return false
         if (currentInputConnection !== connection || session != editorSession || selectionGeneration != generation || !EditorPolicy.permits(currentInputEditorInfo)) return false
         controller?.onExternalEdit(selectionStart, selectionEnd)
-        return connection.commitText(text, 1)
+        val start = minOf(target?.start ?: selectionStart, target?.end ?: selectionEnd)
+        return connection.commitText(text, 1).also { accepted -> if (accepted && start >= 0) written = Written(editorSession, connection, start + text.length, text) }
+    }
+    /**
+     * An app can accept text and drop it, cut it or show it a few frames later, so a returned `true` proves nothing. The same
+     * characters right before a cursor that stands where they must end do: that place tells them apart from equal words that
+     * were already there. Reads only Odicto's own words back, for a moment, and never writes again.
+     */
+    private suspend fun showsDelivered(): Boolean {
+        val expected = written ?: return false
+        written = null
+        val deadline = SystemClock.uptimeMillis() + READBACK_MS
+        while (true) {
+            if (session != expected.editor || currentInputConnection !== expected.connection || !EditorPolicy.permits(currentInputEditorInfo)) return false
+            val before = try { expected.connection.getTextBeforeCursor(expected.text.length, 0) } catch (_: Exception) { null } ?: return false
+            val cursor = readSelection()
+            if (cursor?.start == expected.end && cursor.end == expected.end && before.toString() == expected.text) return true
+            if (SystemClock.uptimeMillis() >= deadline) return false
+            delay(16)
+        }
     }
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
@@ -823,7 +847,7 @@ class OdictoImeService : InputMethodService() {
         val writer = liveInsertion ?: return false
         val connection = liveConnection ?: return false
         val editor = liveEditor ?: return false
-        val deadline = SystemClock.uptimeMillis() + 160
+        val deadline = SystemClock.uptimeMillis() + READBACK_MS
         while (true) {
             if (session != editor || liveEditor != editor || liveInsertion !== writer ||
                 currentInputConnection !== connection || !EditorPolicy.permits(currentInputEditorInfo)) return false
@@ -846,7 +870,9 @@ class OdictoImeService : InputMethodService() {
                 controller?.onExternalEdit(selectionStart, selectionEnd)
                 connection.setComposingText(it, 1)
             }
-            ok && (!finish || connection.finishComposingText())
+            val done = ok && (!finish || connection.finishComposingText())
+            if (done && finish) written = Written(session, connection, writer.end, writer.text)
+            done
         } catch (_: Exception) { writer.stop(); false }
     }
     private fun endLive() {
@@ -872,5 +898,7 @@ class OdictoImeService : InputMethodService() {
     private companion object {
         /** Toggle, Undo, six voice cells, Polish. */
         const val TOP_CELLS = 9f
+        /** How long an app may take to show a write before the keyboard stops looking for it. */
+        const val READBACK_MS = 160L
     }
 }
