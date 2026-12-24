@@ -233,7 +233,7 @@ class GroqSpeechTest {
 
     @Test fun aFailedGroqRequestIsNeverSentAgainAndAMissingConnectionIsNamed() {
         for ((reply, message) in listOf(
-            Reply.Offline to "No internet connection. Connect and dictate again.",
+            Reply.Offline to "No internet connection. Connect and try again.",
             Reply.Fail() to "Provider connection failed. Check your internet connection and try again.")) {
             val r = run(groq(), reply, heard("too late"))
             assertEquals(listOf("ready", "error"), r.types())

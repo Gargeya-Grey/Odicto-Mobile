@@ -40,6 +40,10 @@ class OverlayLayoutSweepTest {
         PROCESSING("processing", VoiceUi(phase = "processing", mode = "ai"), false),
         ERROR("error", VoiceUi(phase = "error", message = "Open Odicto and add your Gemini key."), false),
         DONE("done", VoiceUi(phase = "done", resultId = "r2", finalText = "Done text", inserted = true, message = "Inserted"), false),
+        RETRY("error+retry", VoiceUi(phase = "error", message = "No internet connection. Connect and tap Retry.", canRetry = true), false),
+        RETRY_AND_COPY("error+retry+copy", VoiceUi(phase = "error", message = "Gemini is overloaded right now.", finalText = "Some text", canRetry = true), false),
+        OPTIONS_WITH_RETRY("options+retry", VoiceUi(canRetry = true), true),
+        OPTIONS_WITH_RETRY_AND_COPY("options+retry+copy", VoiceUi(finalText = "Some retained text", canRetry = true), true),
         COMPACT_RECORDING("compact recording", VoiceUi(phase = "recording", mode = "raw"), false, preview = false),
         COMPACT_DONE("compact done", VoiceUi(phase = "done", resultId = "r3", finalText = "Done text", inserted = true, message = "Inserted"), false, preview = false),
     }
@@ -68,6 +72,8 @@ class OverlayLayoutSweepTest {
         view.setOverlayAvailableHeight(overlayHeight)
         view.setPlacement(micLeft, screenWidth)
         VoiceSession.update { case.state }
+        // The card shows a result once. Without another state in between, only the first place of the microphone would have one.
+        OverlayPresentation.observe(VoiceUi(phase = "connecting"))
         OverlayPresentation.collapse()
         view.render(case.state)
         if (case.options) { OverlayPresentation.reopen(); view.render(case.state) }
@@ -119,6 +125,22 @@ class OverlayLayoutSweepTest {
         }
         assertTrue("checked $checked layouts", checked > 1000)
         assertEquals("layout failures (first 25 of ${failures.size}):\n" + failures.distinct().take(25).joinToString("\n"), 0, failures.size)
+    }
+
+    /** Wherever the microphone is, a failed recording can be sent again: on the card, and in the options once the card is gone. */
+    @Test fun retryIsThereForAsLongAsTheRecordingIsKept() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        DictationCoordinator.editorReady()
+        val view = VoiceControlView(activity)
+        activity.setContentView(view, FrameLayout.LayoutParams(view.requiredWidth, view.requiredHeight))
+        val width = view.dp(411)
+        for (micLeft in listOf(view.dp(8), view.dp(180), view.dp(340))) for (height in listOf(view.dp(700), view.dp(150))) {
+            for (case in Case.values()) {
+                val shown = measure(activity, view, width, micLeft, case, height).pieces.mapNotNull { (piece, _) -> piece.contentDescription?.toString() }
+                assertEquals("${case.label} at $micLeft, $height", case.state.canRetry, "Retry the last recording" in shown)
+                if (case.state.canRetry) assertEquals("Copy keeps its place, ${case.label}", case.state.finalText.isNotEmpty(), "Copy available text" in shown)
+            }
+        }
     }
 
     @Test fun theFullOptionsRowStacksAboveTheMicrophoneWhereNeitherSideHasRoom() {

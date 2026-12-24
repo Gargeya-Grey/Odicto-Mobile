@@ -120,7 +120,7 @@ describe('Home recent', () => {
 
   it('keeps the privacy note in plain words', () => {
     expect(render()).toContain(
-      'Odicto does not keep your audio. History stays on this phone. Voice typing is off in password, phone, number and payment fields.',
+      'Odicto never saves your audio. A failed dictation stays in memory for up to 10 minutes so you can retry it. History stays on this phone. Voice typing is off in password, phone, number and payment fields.',
     );
   });
 });

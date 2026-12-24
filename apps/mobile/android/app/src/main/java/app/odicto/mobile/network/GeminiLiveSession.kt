@@ -156,7 +156,7 @@ internal class GeminiLiveSession(
         val next: (() -> Unit)? = synchronized(this) {
             if (cancelled || finishing || phase == Phase.RESCUE || phase == Phase.DONE) return
             finishing = true
-            if (audioLen == 0) { fail("No speech heard. Try again."); return }
+            if (audioLen == 0) { fail(NO_SPEECH); return }
             val ws = socket
             val healthy = phase == Phase.STREAMING && ws != null && now() >= caughtUpAt && audioLen - sent <= BEHIND_LIMIT_BYTES
             if (healthy) pump(all = true)
@@ -313,7 +313,7 @@ internal class GeminiLiveSession(
                     val text = engine.transcribe(pcm, count)
                     log("live rescue done ms=${(now() - started) / 1_000_000}")
                     // No words is no transcript: an open socket may still deliver its final, as after a failed rescue.
-                    if (text.isBlank()) "No speech heard. Try again." else {
+                    if (text.isBlank()) NO_SPEECH else {
                         synchronized(this) {
                             if (!cancelled && rescue === engine && (phase == Phase.RESCUE || phase == Phase.ENDING)) { rescue = null; complete(text) }
                         }
@@ -361,7 +361,7 @@ internal class GeminiLiveSession(
     private fun complete(text: String) {
         if (cancelled || phase == Phase.DONE) return
         val output = hinglish(text.trim())
-        if (output.isBlank()) { fail("No speech heard. Try again."); return }
+        if (output.isBlank()) { fail(NO_SPEECH); return }
         phase = Phase.DONE
         endRescue()
         emit(JSONObject().put("type", "final").put("text", output))

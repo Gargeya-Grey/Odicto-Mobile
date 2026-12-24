@@ -16,7 +16,7 @@
 ## Security invariants
 
 - A build contains no key and no secret. Every provider key is the user's own (BYOK): it uses Android Keystore and is transmitted only for the selected request, to its own provider.
-- Audio is request-scoped and unretained. History remains device-only.
+- Audio is request-scoped and unretained, with one exception (owner's decision, 23 Dec 2026): the recording of a failed dictation stays in memory, never on disk, for at most 10 minutes (a retry already on its way may finish) so the user can tap Retry. It is erased on success, on Cancel, on expiry and when a new recording starts, and it is sent again only on that tap, to the provider the user has chosen. History remains device-only.
 - Logs exclude audio, transcripts, prompts, context, tokens, and credentials.
 - Every insertion revalidates the operation, active editor session/target, selection, and `EditorPolicy`. API acceptance is not confirmed insertion; report delivery separately from local history persistence, keep explicit Copy recovery, and never auto-retry ambiguous delivery.
 - Voice input is refused in password, phone, numeric/payment-like, no-personalized-learning, and unsupported fields. Emoji and clipboard follow the same rule. Ordinary typing stays allowed in numeric and phone fields. The floating control stays on screen in protected fields but disabled rather than hidden.
